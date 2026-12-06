@@ -1,0 +1,19 @@
+// The model of the existing app (as exported by `jh.mjs export`) plus one new entity.
+entity Category {
+  name String required
+}
+
+entity Product {
+  name String required minlength(2)
+  price BigDecimal required min(0)
+}
+
+entity Review {
+  rating Integer required min(1) max(5)
+  comment String maxlength(500)
+}
+
+relationship ManyToOne {
+  Product{category(name)} to Category
+  Review{product(name)} to Product
+}
