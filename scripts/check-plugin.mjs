@@ -70,14 +70,14 @@ for (const name of fs.readdirSync(skillsDir)) {
     continue;
   }
   const text = fs.readFileSync(file, 'utf8');
-  const m = /^---\n([\s\S]*?)\n---\n/.exec(text);
+  const m = /^---\r?\n([\s\S]*?)\r?\n---\r?\n/.exec(text);
   if (!m) {
     fail(`${rel(file)}: missing frontmatter`);
     continue;
   }
   const fm = Object.fromEntries(
     m[1]
-      .split('\n')
+      .split(/\r?\n/)
       .map(l => /^([\w-]+):\s*(.*)$/.exec(l))
       .filter(Boolean)
       .map(([, k, v]) => [k, v.replace(/^"(.*)"$/, '$1')]),

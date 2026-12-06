@@ -4,7 +4,7 @@ Skills and hooks that teach a coding agent to drive the [JHipster](https://www.j
 
 The plugin uses your own `jhipster` CLI from the agent's shell. It adds no server and no dependency.
 
-> Status: early (0.2.0). Tested with generator-jhipster 9.5.0 on Node 22 and 24.
+> Status: early (0.2.0). Tested with generator-jhipster 9.5.0 on Node 22 and 24 (Linux and Windows), and with 10.0.0-beta.0 on Node 24.
 
 ## What it does
 
@@ -64,6 +64,8 @@ node scripts/jh.mjs context                       # environment and project summ
 node scripts/jh.mjs validate model.jdl            # check JDL in under a second
 node scripts/jh.mjs apply model.jdl --dry-run     # list the files a model change would touch
 node scripts/jh.mjs apply model.jdl               # apply it, regenerating only changed entities
+node scripts/jh.mjs export model.jdl              # export the model to JDL, without secrets
+node scripts/jh.mjs files Product                 # list the files generated for an entity
 ```
 
 Add `--json` for machine-readable output.
