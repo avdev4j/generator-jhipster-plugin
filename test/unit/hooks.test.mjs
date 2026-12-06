@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { configWrite, formatOutput, guardBash, guardEdit, inputCommand, inputFiles, sessionStart } from '../../scripts/lib/hooks.mjs';
+import { configWrite, destructiveHelperRun, formatOutput, guardBash, guardEdit, inputCommand, inputFiles, sessionStart } from '../../scripts/lib/hooks.mjs';
 
 let project;
 let empty;
@@ -136,6 +136,27 @@ test('guardBash denies shell writes to .yo-rc.json, unless the user allowed conf
   } finally {
     delete process.env.JHIPSTER_AGENT_ALLOW_CONFIG_EDITS;
   }
+});
+
+test('guardBash asks the user before the helper deletes an entity or model removals', () => {
+  for (const command of ['node "/p/scripts/jh.mjs" remove Category --yes', 'node jh.mjs apply model.jdl --allow-removals', 'node jh.mjs export m.jdl && node jh.mjs remove Tag --yes']) {
+    assert.ok(destructiveHelperRun(command), command);
+    assert.ok(guardBash({ cwd: project, tool_input: { command } }).ask, command);
+  }
+  for (const command of ['node jh.mjs remove Category', 'node jh.mjs remove Category --dry-run', 'node jh.mjs apply model.jdl', 'node jh.mjs apply model.jdl --dry-run']) {
+    assert.equal(destructiveHelperRun(command), undefined, command);
+  }
+});
+
+test('formatOutput turns ask into each agent approval prompt', () => {
+  const claude = formatOutput({ ask: 'Deletes Tag.' }, { event: 'PreToolUse' });
+  assert.equal(claude.hookSpecificOutput.permissionDecision, 'ask');
+  assert.equal(claude.hookSpecificOutput.permissionDecisionReason, 'Deletes Tag.');
+  assert.deepEqual(formatOutput({ ask: 'Deletes Tag.' }, { event: 'beforeShellExecution', format: 'cursor' }), {
+    permission: 'ask',
+    agent_message: 'Deletes Tag.',
+    user_message: 'Deletes Tag.',
+  });
 });
 
 test('formatOutput writes the Claude Code schema by default', () => {

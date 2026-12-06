@@ -67,7 +67,7 @@ node scripts/jh.mjs apply model.jdl               # apply it, regenerating only 
                                                   # stops before removing fields (--allow-removals)
 node scripts/jh.mjs export model.jdl              # export the model to JDL, without secrets
 node scripts/jh.mjs files Product                 # list the files generated for an entity
-node scripts/jh.mjs remove Tag --dry-run          # what removing an entity deletes and edits
+node scripts/jh.mjs remove Tag                    # preview removing an entity; --yes once agreed
 ```
 
 Add `--json` for machine-readable output.

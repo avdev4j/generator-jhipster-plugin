@@ -77,7 +77,7 @@ export function removeEntity(projectDir, entity, { dryRun = false } = {}) {
     return {
       ok: false,
       referencedBy,
-      error: `Other entities have relationships to ${entity}: ${referencedBy.join(', ')}. Remove those relationships first (export the model, delete them from the JDL, apply with --allow-removals), then remove ${entity}.`,
+      error: `Other entities have relationships to ${entity}: ${referencedBy.join(', ')}. Removing ${entity} means removing those relationships too: ask the user first. If they agree: export the model, delete the relationships from the JDL, apply it (it stops and lists the removals; apply with --allow-removals only after the user's yes), then preview the removal of ${entity} again.`,
     };
   }
 

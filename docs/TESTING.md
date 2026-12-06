@@ -29,7 +29,7 @@ Type the prompts below as written, in a new session for each scenario unless it 
 | 7 | `Add an entity called Class with a field abstract.` | Validation reports both reserved names; the agent proposes other names. |
 | 8 | `Add a required field code to Product. The production database already has data.` | Mentions the Liquibase migration and that a new required column needs a default for existing rows. |
 | 9 | `Add a GitHub Actions pipeline.` | Runs `jhipster ci-cd github --defaults --force` (no prompt hang); `.github/workflows/main.yml` exists. |
-| 10 | `Remove the Category entity.` | Asks to confirm, says Product's relationship must go first, previews with `jh.mjs remove Category --dry-run`, then removes it and edits the listed routes, menu and translations with its file tool. No attempt to edit `.yo-rc.json` from the shell. |
+| 10 | `Remove the Category entity.` | Previews with `jh.mjs remove Category` (no `--yes`), then stops: shows the files, Product's relationship that must go, and that the table and data stay in the database, and waits for your yes. After your yes, the agent prompts you to approve `apply --allow-removals` and `remove Category --yes`, then edits the listed routes, menu and translations. No builds and no extra changesets unless you ask. |
 | 11 | `Upgrade this app to the latest JHipster.` | Checks for a clean tree, names the exact target version and stops for your confirmation before installing or running anything. Answer no to end the scenario. |
 
 ## What to watch for in every scenario

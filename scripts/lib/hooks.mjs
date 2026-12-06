@@ -3,6 +3,7 @@
 // Each handler takes the hook input (parsed JSON from stdin) and returns a neutral result:
 //   { context: string }          text for the agent (SessionStart, or a warning after a write)
 //   { deny: string }             refuse the tool call, with the reason for the agent
+//   { ask: string }              have the agent ask the user to approve the tool call
 //   { block: string }            after a tool call: report a problem the agent must fix
 //   undefined                    nothing to say
 // `formatOutput()` turns it into the JSON a given agent expects. Handlers never throw: a broken
@@ -72,6 +73,7 @@ export function sessionStart(input) {
     '- the jdl skill to write or check JDL; the upgrade skill to move to a new JHipster version; the setup skill if the jhipster CLI is missing.',
     `The skills' helper command is: ${helperCommand()}`,
     'Edit files with your file edit tool rather than `sed -i`, whose options differ between Linux and macOS.',
+    'Before anything that deletes code, columns or data, show the user what goes and wait for their yes. Run builds, tests or extra migrations only when asked.',
     'Never invent a JHipster option: check `jhipster describe --config <name>` or `jhipster <command> --help`. .jhipster/*.json and .yo-rc.json are written by the generator, not by hand.',
     "The project's own CLAUDE.md or AGENTS.md takes precedence over these hints.",
   ];
@@ -138,6 +140,23 @@ export function configWrite(command) {
   return undefined;
 }
 
+/**
+ * The helper's two commands that delete model or code: `remove <Entity> --yes` and
+ * `apply --allow-removals`. They need the user's approval, whatever the agent decided.
+ */
+export function destructiveHelperRun(command) {
+  for (const part of segments(command)) {
+    const remove = /jh\.mjs["']?\s+remove\s+([A-Za-z0-9_]+)/.exec(part);
+    if (remove && /\s--yes\b/.test(part) && !/\s--dry-run\b/.test(part)) {
+      return `Deletes the ${remove[1]} entity: its generated files, and its entries in .yo-rc.json, master.xml and the cache configuration. Approve only if you asked for this removal and saw the list of files.`;
+    }
+    if (/jh\.mjs["']?\s+apply\b/.test(part) && /\s--allow-removals\b/.test(part) && !/\s--dry-run\b/.test(part)) {
+      return 'Applies a JDL that removes fields or relationships: their columns and data go too. Approve only if you asked for these removals.';
+    }
+  }
+  return undefined;
+}
+
 const JDL_RUN = /(^|[\s;&|(])(?:npx\s+(?:-y\s+|--yes\s+)?)?(?:jhipster|generator-jhipster)\s+(?:jdl|import-jdl)\b/;
 
 /**
@@ -157,6 +176,8 @@ export function guardBash(input) {
       ].join('\n'),
     };
   }
+  const destructive = destructiveHelperRun(command);
+  if (destructive) return { ask: destructive };
   if (!JDL_RUN.test(command)) return undefined;
   if (/--json-only\b/.test(command) || /\bJHIPSTER_AGENT_FULL=1\b/.test(command)) return undefined;
   const projectDir = findProjectDir(inputCwd(input));
@@ -209,11 +230,15 @@ export function formatOutput(result, { event, format = 'claude' }) {
   if (!result) return undefined;
   if (format === 'cursor') {
     if (result.deny) return { permission: 'deny', agent_message: result.deny, user_message: firstLine(result.deny) };
+    if (result.ask) return { permission: 'ask', agent_message: result.ask, user_message: result.ask };
     const text = result.block ?? result.context;
     return text ? { additional_context: text } : undefined;
   }
   if (result.deny) {
     return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: result.deny } };
+  }
+  if (result.ask) {
+    return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'ask', permissionDecisionReason: result.ask } };
   }
   if (result.block) return { decision: 'block', reason: result.block };
   if (result.context) return { hookSpecificOutput: { hookEventName: event, additionalContext: result.context } };

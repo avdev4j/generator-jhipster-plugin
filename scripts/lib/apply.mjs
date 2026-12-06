@@ -81,10 +81,12 @@ function applyIn(dir, { generator, content, allowRemovals, dryRun = false }) {
       const why = `This JDL removes ${removed.join(', ')}. If that is not what the user asked for, the JDL is older than the model: run \`jh.mjs export\`, make the change in the exported file and apply that.`;
       if (!allowRemovals) {
         restoreAll();
-        notes.push(`${why} Nothing was changed. If the removal is wanted, confirm it with the user, then apply again with --allow-removals.`);
+        notes.push(
+          `${why} Nothing was changed. STOP: show the user these removals and their data impact (the columns and their data go from the database), and wait for their explicit yes. Only then apply again with --allow-removals.`,
+        );
         return finish({ ok: false, runs, notes, changedEntities: [], modelChanges, removed });
       }
-      notes.push(dryRun ? `WARNING: ${why} Applying it needs --allow-removals.` : why);
+      notes.push(dryRun ? `WARNING: ${why} Applying it needs the user's explicit yes, then --allow-removals.` : why);
     }
 
     if (!changedEntities.length) {
