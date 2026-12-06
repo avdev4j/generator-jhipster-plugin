@@ -48,7 +48,7 @@ function applyIn(dir, { generator, content }) {
   const missing = [...before.keys()].filter(n => !declared.includes(n));
   if (missing.length && declared.length) {
     notes.push(
-      `Not in this JDL, left as they are: ${missing.join(', ')}. Applying JDL never deletes an entity.`,
+      `Not in this JDL, left as they are: ${missing.join(', ')}. Applying JDL never deletes an entity; to remove one, list its files with \`jh.mjs files <Entity>\` (see the entities skill).`,
     );
   }
 

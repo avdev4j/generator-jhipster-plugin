@@ -59,6 +59,28 @@ test('validate rejects undeclared entities and unknown field types', { skip }, (
   assert.match(out.errors.join('\n'), /Nope is not declared|unknown field type 'Intege'/);
 });
 
+test('validate rejects reserved entity and field names', { skip }, () => {
+  write('reserved.jdl', 'entity Class { name String }\nentity Thing { abstract String }\n');
+  const out = JSON.parse(jh('validate', 'reserved.jdl', '--json').stdout);
+  assert.equal(out.ok, false);
+  assert.match(out.errors.join('\n'), /Class: a Java, TypeScript or JHipster reserved word/);
+  assert.match(out.errors.join('\n'), /Thing\.abstract: 'abstract' is a reserved word/);
+});
+
+test('export writes the model without secrets, files lists an entity files', { skip }, () => {
+  const res = jh('export', 'exported.jdl', '--json');
+  assert.equal(res.status, 0, res.stdout);
+  const out = JSON.parse(res.stdout);
+  assert.deepEqual(out.removed, ['jwtSecretKey']);
+  const jdl = read('exported.jdl');
+  assert.match(jdl, /entity Product/);
+  assert.doesNotMatch(jdl, /jwtSecretKey/);
+  assert.ok(!fs.readdirSync(dir).some(f => f.startsWith('.jhipster-agent-')), 'temporary export removed');
+  const files = JSON.parse(jh('files', 'Category', '--json').stdout).files;
+  assert.ok(files.includes('.jhipster/Category.json'));
+  assert.ok(files.includes('src/main/java/com/example/shop/domain/Category.java'));
+});
+
 test('validate warns about an entity no application lists', { skip }, () => {
   write('unlisted.jdl', APP.replace('entities *', 'entities Product, Category') + 'entity Tag { name String }\n');
   const out = JSON.parse(jh('validate', 'unlisted.jdl', '--json').stdout);
