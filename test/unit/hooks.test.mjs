@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { formatOutput, guardBash, guardEdit, inputCommand, inputFiles, sessionStart } from '../../scripts/lib/hooks.mjs';
+import { configWrite, formatOutput, guardBash, guardEdit, inputCommand, inputFiles, sessionStart } from '../../scripts/lib/hooks.mjs';
 
 let project;
 let empty;
@@ -95,6 +95,47 @@ test('guardBash allows --json-only, an explicit full run, other commands, and ne
   assert.equal(guardBash({ cwd: project, tool_input: { command: 'JHIPSTER_AGENT_FULL=1 jhipster jdl model.jdl' } }), undefined);
   assert.equal(guardBash({ cwd: project, tool_input: { command: 'jhipster export-jdl model.jdl' } }), undefined);
   assert.equal(guardBash({ cwd: empty, tool_input: { command: 'jhipster jdl app.jdl' } }), undefined);
+});
+
+test('configWrite catches shell writes to generator-owned files and the escape variable', () => {
+  for (const command of [
+    "sed -i 's/a/b/' .yo-rc.json",
+    "sed -i '' -e s/a/b/ .yo-rc.json",
+    'perl -pi -e s/a/b/ .jhipster/Product.json',
+    "jq '.x=1' .yo-rc.json > tmp && mv tmp .yo-rc.json",
+    'echo {} >> .yo-rc.json',
+    'cat x | tee .jhipster/Product.json',
+    'cp /tmp/x.json .yo-rc.json',
+    'rm .jhipster/Product.json',
+    `node -e "fs.writeFileSync('.yo-rc.json', x)"`,
+    'JHIPSTER_AGENT_ALLOW_CONFIG_EDITS=1 jhipster jdl x.jdl',
+    'export JHIPSTER_AGENT_ALLOW_CONFIG_EDITS=1',
+  ]) {
+    assert.ok(configWrite(command), command);
+  }
+  for (const command of [
+    'cat .yo-rc.json',
+    'cat .yo-rc.json 2>/dev/null',
+    'jq .entities .yo-rc.json',
+    'grep -r name .jhipster/',
+    'cp .yo-rc.json /tmp/backup.json',
+    'git checkout -- .yo-rc.json',
+    'sed -i s/a/b/ src/A.java && cat .yo-rc.json',
+    'ls .jhipster',
+  ]) {
+    assert.equal(configWrite(command), undefined, command);
+  }
+});
+
+test('guardBash denies shell writes to .yo-rc.json, unless the user allowed config edits', () => {
+  const input = { cwd: project, tool_input: { command: "sed -i 's/maven/gradle/' .yo-rc.json" } };
+  assert.match(guardBash(input).deny, /Never set it yourself/);
+  process.env.JHIPSTER_AGENT_ALLOW_CONFIG_EDITS = '1';
+  try {
+    assert.equal(guardBash(input), undefined);
+  } finally {
+    delete process.env.JHIPSTER_AGENT_ALLOW_CONFIG_EDITS;
+  }
 });
 
 test('formatOutput writes the Claude Code schema by default', () => {

@@ -6,7 +6,9 @@
 //   2. entity files whose content did not change are restored byte for byte;
 //   3. `jhipster entities <changed...>` regenerates the changed and new entities only.
 // With --dry-run, the same runs in a throwaway copy of the project and only the list of
-// files that would change is reported.
+// files that would change is reported. Fields and relationships the JDL removes are listed, and a
+// real apply refuses to remove any unless `allowRemovals` is set: a stale JDL file would
+// otherwise silently drop what was added to the model since it was written.
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -14,17 +16,18 @@ import crypto from 'node:crypto';
 import { ENTITY_DIR, readYoRc, snapshotEntityFiles } from './project.mjs';
 import { runJhipster, tail } from './generator.mjs';
 import { declaredEntities, stripAppAndDeployment } from './jdl.mjs';
+import { describeDiff, entityDiff, removals } from './model-diff.mjs';
 
 /** Folders never copied to a preview and never hashed: dependencies, VCS and build output. */
 export const SKIPPED_DIRS = new Set(['node_modules', '.git', 'target', 'build', '.gradle', '.angular', '.idea', '.vscode']);
 
-export function applyJdl({ projectDir, generator, content, dryRun = false }) {
-  if (!dryRun) return applyIn(projectDir, { generator, content });
+export function applyJdl({ projectDir, generator, content, dryRun = false, allowRemovals = false }) {
+  if (!dryRun) return applyIn(projectDir, { generator, content, allowRemovals });
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'jhipster-agent-preview-'));
   try {
     copyProject(projectDir, tmp);
     const before = hashTree(tmp);
-    const result = applyIn(tmp, { generator, content });
+    const result = applyIn(tmp, { generator, content, allowRemovals: true, dryRun: true });
     const after = hashTree(tmp);
     result.changes = diffTrees(before, after);
     result.dryRun = true;
@@ -34,7 +37,7 @@ export function applyJdl({ projectDir, generator, content, dryRun = false }) {
   }
 }
 
-function applyIn(dir, { generator, content }) {
+function applyIn(dir, { generator, content, allowRemovals, dryRun = false }) {
   const notes = [];
   const config = readYoRc(dir) ?? {};
   const { jdl, removed } = stripAppAndDeployment(content);
@@ -53,61 +56,82 @@ function applyIn(dir, { generator, content }) {
   }
 
   const file = path.join(dir, `.jhipster-agent-${crypto.randomBytes(4).toString('hex')}.jdl`);
+  const yoRcFile = path.join(dir, '.yo-rc.json');
+  const yoRcBefore = fs.existsSync(yoRcFile) ? fs.readFileSync(yoRcFile, 'utf8') : undefined;
+  const restoreAll = () => {
+    restoreEntityFiles(dir, before);
+    if (yoRcBefore !== undefined) fs.writeFileSync(yoRcFile, yoRcBefore);
+  };
   fs.writeFileSync(file, jdl);
   const runs = [];
   try {
-    if (config.incrementalChangelog) {
-      // Incremental changelogs diff the new model against the entity files on disk, which the
-      // two-step apply would already have overwritten: use one run.
-      notes.push('incrementalChangelog is on: applied in one `jhipster jdl` run, which regenerates every entity in the JDL.');
-      const run = runJhipster(generator, ['jdl', path.basename(file), '--force', '--skip-git', '--skip-install'], { cwd: dir });
-      runs.push(run);
-      return finish({ ok: run.code === 0, runs, notes, changedEntities: declared });
-    }
-
+    // Step 1, also for incremental changelogs: write the new model, to see what it changes.
     const jsonRun = runJhipster(generator, ['jdl', path.basename(file), '--json-only', '--force', '--skip-git'], { cwd: dir });
     runs.push(jsonRun);
     if (jsonRun.code !== 0) {
-      restoreEntityFiles(dir, before);
-      return finish({ ok: false, runs, notes, changedEntities: [] });
+      restoreAll();
+      return finish({ ok: false, runs, notes, changedEntities: [], modelChanges: [] });
     }
 
-    const changedEntities = [];
-    for (const [name, text] of snapshotEntityFiles(dir)) {
-      const old = before.get(name);
-      if (old === undefined) {
-        changedEntities.push(name);
-      } else if (sameEntity(old, text)) {
-        fs.writeFileSync(path.join(dir, ENTITY_DIR, `${name}.json`), old);
-      } else {
-        // Keep the original `applications` value; a JDL without an application block writes "*".
-        fs.writeFileSync(path.join(dir, ENTITY_DIR, `${name}.json`), keepApplications(old, text));
-        changedEntities.push(name);
+    const after = snapshotEntityFiles(dir);
+    const changedEntities = [...after.keys()].filter(name => !before.has(name) || !sameEntity(before.get(name), after.get(name)));
+    const modelChanges = changedEntities.map(name => entityDiff(name, before.get(name), after.get(name)));
+    const removed = removals(modelChanges);
+    if (removed.length) {
+      const why = `This JDL removes ${removed.join(', ')}. If that is not what the user asked for, the JDL is older than the model: run \`jh.mjs export\`, make the change in the exported file and apply that.`;
+      if (!allowRemovals) {
+        restoreAll();
+        notes.push(`${why} Nothing was changed. If the removal is wanted, confirm it with the user, then apply again with --allow-removals.`);
+        return finish({ ok: false, runs, notes, changedEntities: [], modelChanges, removed });
       }
+      notes.push(dryRun ? `WARNING: ${why} Applying it needs --allow-removals.` : why);
     }
+
     if (!changedEntities.length) {
+      restoreAll();
       notes.push('No entity changed: nothing was regenerated.');
-      return finish({ ok: true, runs, notes, changedEntities });
+      return finish({ ok: true, runs, notes, changedEntities, modelChanges, removed });
+    }
+
+    if (config.incrementalChangelog) {
+      // Incremental changelogs diff the new model against the entity files on disk, which step 1
+      // has overwritten: put them back and apply in one run.
+      restoreAll();
+      notes.push('incrementalChangelog is on: applied in one `jhipster jdl` run, which regenerates every entity in the JDL.');
+      const run = runJhipster(generator, ['jdl', path.basename(file), '--force', '--skip-git', '--skip-install'], { cwd: dir });
+      runs.push(run);
+      return finish({ ok: run.code === 0, runs, notes, changedEntities: declared, modelChanges, removed, fullRun: true });
+    }
+
+    for (const [name, text] of after) {
+      const old = before.get(name);
+      if (old === undefined) continue;
+      // Unchanged entities get their file back byte for byte; changed ones keep their original
+      // `applications` value (a JDL without an application block writes "*").
+      fs.writeFileSync(path.join(dir, ENTITY_DIR, `${name}.json`), changedEntities.includes(name) ? keepApplications(old, text) : old);
     }
     const entitiesRun = runJhipster(generator, ['entities', ...changedEntities, '--force', '--skip-install'], { cwd: dir });
     runs.push(entitiesRun);
-    return finish({ ok: entitiesRun.code === 0, runs, notes, changedEntities });
+    return finish({ ok: entitiesRun.code === 0, runs, notes, changedEntities, modelChanges, removed });
   } finally {
     fs.rmSync(file, { force: true });
   }
 }
 
-function finish({ ok, runs, notes, changedEntities }) {
+function finish({ ok, runs, notes, changedEntities, modelChanges = [], removed = [], fullRun = false }) {
   const failed = runs.find(r => r.code !== 0);
   return {
     ok,
     changedEntities,
+    modelChanges,
+    modelSummary: modelChanges.map(describeDiff),
+    removed,
     notes,
     commands: runs.map(r => `jhipster ${r.args.join(' ')}`),
     // The --json-only run rewrites every entity file, and unchanged ones are restored: count the
     // entity files that really changed, plus what the regeneration wrote.
     files: [
-      ...changedEntities.map(n => ({ action: 'force', file: `.jhipster/${n}.json` })),
+      ...(fullRun ? [] : changedEntities.map(n => ({ action: 'force', file: `.jhipster/${n}.json` }))),
       ...runs.filter(r => !r.args.includes('--json-only')).flatMap(r => r.files),
     ].filter((f, i, all) => f.action !== 'identical' && all.findIndex(o => o.file === f.file) === i),
     problems: runs.flatMap(r => r.problems),

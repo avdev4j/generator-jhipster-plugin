@@ -9,7 +9,7 @@ description: Upgrade an existing JHipster application to a newer JHipster versio
 
 `jhipster upgrade` regenerates the application with the old and the new generator on a `jhipster_upgrade` branch, then merges the difference into the current branch. Custom code survives as a normal git merge; conflicts are where the user changed generated code that the new version also changed.
 
-This touches most of the project and can't be undone by the generator. Confirm the target version with the user before starting, and do it on a branch.
+This touches most of the project and can't be undone by the generator. Always do it on a branch, and only after the user has confirmed the exact target version (step 1).
 
 ## 1. Know where you start
 
@@ -25,12 +25,14 @@ git branch --show-current
 - From JHipster 7, upgrade to 7.9.4 first; from 7 with blueprints, upgrade is not supported.
 - Read the release notes of every major version crossed (https://www.jhipster.tech/releases/) and tell the user about breaking changes that concern their stack: Node and Java versions, removed options, changed defaults.
 
+**Stop here and wait for the user.** Find the exact target version (`npm view generator-jhipster version` for the latest stable, `npm view generator-jhipster versions` for others), then tell the user: the current version, the target version, the breaking changes that concern them, and the steps below. Ask them to confirm that version. Run nothing that changes anything (installing a generator, creating a branch, `jhipster upgrade`) until they answer. "Upgrade to the latest" is not a confirmation of a version you haven't named yet.
+
 ## 2. Install the target generator
 
-`jhipster upgrade` upgrades to the version of the `jhipster` that runs it. Install the target globally, for example the latest stable:
+`jhipster upgrade` upgrades to the version of the `jhipster` that runs it. Install the confirmed target globally:
 
 ```bash
-npm install -g generator-jhipster
+npm install -g generator-jhipster@<version>
 jhipster --version
 ```
 

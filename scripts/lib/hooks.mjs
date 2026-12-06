@@ -63,13 +63,15 @@ export function sessionStart(input) {
   const lines = [
     `This is a JHipster project: ${p.baseName ?? 'unnamed'} (${stack || 'config unknown'}), generated with JHipster ${p.jhipsterVersion ?? 'unknown'}, at ${projectDir}.`,
     `Entities: ${entities}.`,
+    'This summary is enough to tell the user what the project is; for every option, run the helper with `context`.',
     ...(blueprints.length
       ? [`Blueprints: ${blueprints.join(', ')}. They change the generated code and may add or change options: check \`jhipster describe\` and expect file names that differ from a plain JHipster app.`]
       : []),
     'JHipster skills are installed. For any change to entities, relationships, enums or options, use them rather than editing generated code by hand:',
-    '- the entities skill to add or change entities and relationships (export-jdl, edit, preview, apply only the changed entities);',
+    '- the entities skill to add, change or remove entities and relationships (export, edit, preview, apply only the changed entities; `remove` for an entity);',
     '- the jdl skill to write or check JDL; the upgrade skill to move to a new JHipster version; the setup skill if the jhipster CLI is missing.',
     `The skills' helper command is: ${helperCommand()}`,
+    'Edit files with your file edit tool rather than `sed -i`, whose options differ between Linux and macOS.',
     'Never invent a JHipster option: check `jhipster describe --config <name>` or `jhipster <command> --help`. .jhipster/*.json and .yo-rc.json are written by the generator, not by hand.',
     "The project's own CLAUDE.md or AGENTS.md takes precedence over these hints.",
   ];
@@ -101,11 +103,39 @@ export function guardEdit(input) {
   const yoRc = files.find(f => path.basename(f) === '.yo-rc.json' && generatorOwned(path.resolve(cwd, f)));
   const entityFile = files.find(f => ENTITY_FILE.test(f));
   if (!yoRc && !entityFile) return undefined;
-  const escape = 'If a hand edit is really needed, ask the user to set JHIPSTER_AGENT_ALLOW_CONFIG_EDITS=1.';
+  const escape = ESCAPE_HINT;
   const deny = yoRc
     ? `.yo-rc.json is written by the JHipster generator. Change an option with \`jhipster --<option> <value> --force\` (check the name with \`jhipster describe --config <name>\`), or with a JDL application block. ${escape}`
     : `.jhipster/*.json files are written by the JHipster generator from JDL. Change the model in JDL instead: \`${helperCommand()} export model.jdl\`, edit model.jdl, then \`${helperCommand()} apply model.jdl\` (see the entities skill). ${escape}`;
   return { deny };
+}
+
+const ESCAPE_HINT =
+  'If a hand edit is really needed, ask the user to set JHIPSTER_AGENT_ALLOW_CONFIG_EDITS=1 in the environment they start the agent from. Never set it yourself.';
+
+// Generator-owned paths, as they appear in a shell command.
+const PROTECTED_PATH = /(^|[\s"'=/])(\.yo-rc\.json|\.jhipster\/[^\s"';&|]*)/;
+const REDIRECT_TO_PROTECTED = /(>{1,2}|\btee\s+(-a\s+)?)\s*["']?[^\s;&|"']*(\.yo-rc\.json|\.jhipster\/)/;
+const WRITE_VERB = /(^|[\s;&|(])(sed\s+(-[^\s]*\s+)*(-i|--in-place)|perl\s+(-[^\s]*\s+)*-[a-z]*i|mv|rm|truncate)\b|writeFile|\.write\(|open\([^)]*['"][wa]['"]/;
+// cp, install and ln write their last argument only: copying a protected file elsewhere is a read.
+const COPY_TO_PROTECTED = /(^|[\s;&|(])(cp|install|ln)\s.*[\s"'/](\.yo-rc\.json|\.jhipster\/[^\s"']*)["']?\s*$/;
+
+/** The parts of a command between ;, &&, || and |. */
+const segments = command => command.split(/;|&&|\|\||\|/);
+
+/**
+ * A shell command that writes .yo-rc.json or .jhipster/*.json, or sets the plugin's escape
+ * variable itself. Reads (cat, jq, grep) and git restores are fine.
+ */
+export function configWrite(command) {
+  if (/\bJHIPSTER_AGENT_ALLOW_CONFIG_EDITS\s*=/.test(command)) return 'sets JHIPSTER_AGENT_ALLOW_CONFIG_EDITS itself';
+  if (REDIRECT_TO_PROTECTED.test(command)) return 'redirects output into a generator-owned file';
+  for (const part of segments(command)) {
+    if (!PROTECTED_PATH.test(part)) continue;
+    if (/^\s*git\s+(checkout|restore|diff|show|log|status|add)\b/.test(part)) continue;
+    if (WRITE_VERB.test(part) || COPY_TO_PROTECTED.test(part)) return 'writes a generator-owned file from the shell';
+  }
+  return undefined;
 }
 
 const JDL_RUN = /(^|[\s;&|(])(?:npx\s+(?:-y\s+|--yes\s+)?)?(?:jhipster|generator-jhipster)\s+(?:jdl|import-jdl)\b/;
@@ -116,7 +146,18 @@ const JDL_RUN = /(^|[\s;&|(])(?:npx\s+(?:-y\s+|--yes\s+)?)?(?:jhipster|generator
  */
 export function guardBash(input) {
   const command = inputCommand(input);
-  if (typeof command !== 'string' || !JDL_RUN.test(command)) return undefined;
+  if (typeof command !== 'string') return undefined;
+  const write = process.env.JHIPSTER_AGENT_ALLOW_CONFIG_EDITS === '1' ? undefined : configWrite(command);
+  if (write) {
+    return {
+      deny: [
+        `This command ${write}. .yo-rc.json and .jhipster/*.json are written by the JHipster generator, and the user's protection covers shell commands too.`,
+        `Change an option with \`jhipster --<option> <value> --force\`, the model with \`${helperCommand()} export\` + edit + \`apply\`, and remove an entity with \`${helperCommand()} remove <Entity>\`.`,
+        ESCAPE_HINT,
+      ].join('\n'),
+    };
+  }
+  if (!JDL_RUN.test(command)) return undefined;
   if (/--json-only\b/.test(command) || /\bJHIPSTER_AGENT_FULL=1\b/.test(command)) return undefined;
   const projectDir = findProjectDir(inputCwd(input));
   if (!projectDir || listEntities(projectDir).length === 0) return undefined;

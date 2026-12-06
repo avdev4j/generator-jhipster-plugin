@@ -24,11 +24,13 @@ If there are uncommitted changes, tell the user and suggest committing first: th
 node "${CLAUDE_PLUGIN_ROOT}/scripts/jh.mjs" export model.jdl
 ```
 
-It runs `jhipster export-jdl` and writes `model.jdl` with the application block and every entity, relationship and option, minus secrets such as `jwtSecretKey`, which `export-jdl` would copy in. If the project already keeps a JDL file that matches, editing it is fine too, but the export is the source of truth.
+It runs `jhipster export-jdl` and writes `model.jdl` with the application block and every entity, relationship and option, minus secrets such as `jwtSecretKey`, which `export-jdl` would copy in.
+
+Always start from this export, even when the user hands you a JDL file (`app.jdl`, a file from another branch, a pasted model). Such a file is often older than the model: applying it as is would drop every field and relationship added since. Bring the user's change into `model.jdl` instead.
 
 ## 3. Edit the JDL
 
-Make the requested change in `model.jdl`, following the `jdl` skill. Keep everything else as exported. In particular:
+Make the requested change in `model.jdl` with your file edit tool, following the `jdl` skill (avoid `sed -i`: its options differ between Linux and macOS). Keep everything else as exported. In particular:
 
 - keep the `@ChangelogDate` annotations: they name the existing Liquibase changelogs;
 - add a new entity to the application's `entities` list, or the list must be `*`;
@@ -46,7 +48,7 @@ node "${CLAUDE_PLUGIN_ROOT}/scripts/jh.mjs" validate model.jdl
 node "${CLAUDE_PLUGIN_ROOT}/scripts/jh.mjs" apply model.jdl --dry-run
 ```
 
-It applies the JDL in a temporary copy of the project and lists the files that would be created, modified or deleted, then deletes the copy. Nothing in the project changes. Check the list against the request: a change to one entity should touch that entity and the ones on the other side of its changed relationships, plus shared files such as `CacheConfiguration.java`, `master.xml`, the navbar and i18n files. If the list is much larger, stop and find out why before applying.
+It applies the JDL in a temporary copy of the project and lists the files that would be created, modified or deleted, then deletes the copy. Nothing in the project changes. It starts with `model changes`, one line per entity: `+` added, `-` removed, `~` changed fields, relationships and options. Any `-` line the user did not ask for means the JDL is out of date: go back to step 2. Then check the file list against the request: a change to one entity should touch that entity and the ones on the other side of its changed relationships, plus shared files such as `CacheConfiguration.java`, `master.xml`, the navbar and i18n files. If the list is much larger, stop and find out why before applying.
 
 ## 5. Apply
 
@@ -54,9 +56,9 @@ It applies the JDL in a temporary copy of the project and lists the files that w
 node "${CLAUDE_PLUGIN_ROOT}/scripts/jh.mjs" apply model.jdl
 ```
 
-It runs `jhipster jdl --json-only`, restores the entity files whose definition did not change, then `jhipster entities <changed...> --force --skip-install`. The application block is not applied (application options are changed with `jhipster --<option>`). A hook stops a plain `jhipster jdl` on a project with entities, because it would regenerate every entity in the file.
+It runs `jhipster jdl --json-only`, restores the entity files whose definition did not change, then `jhipster entities <changed...> --force --skip-install`. If the JDL removes a field or relationship, it stops before writing anything and lists them. Apply again with `--allow-removals` only after the user has confirmed those removals. The application block is not applied (application options are changed with `jhipster --<option>`). A hook stops a plain `jhipster jdl` on a project with entities, because it would regenerate every entity in the file.
 
-When the project sets `incrementalChangelog`, the command falls back to one `jhipster jdl` run, so that JHipster can write the incremental Liquibase changelog; that run regenerates every entity in the JDL, so review the diff with extra care.
+When the project sets `incrementalChangelog`, the command applies in one `jhipster jdl` run, so that JHipster can write the incremental Liquibase changelog; that run regenerates every entity in the JDL, so review the diff with extra care.
 
 ## 6. Review and finish
 
@@ -66,18 +68,20 @@ git diff --stat
 ```
 
 - Look for custom code the regeneration overwrote in the changed entities (`git diff` on their `Resource`, `Service` and component files) and restore it with the user's agreement.
-- With `incrementalChangelog` off (the default), JHipster rewrites the entity's initial changelog instead of adding a migration. On a database that already has data, the user needs a new Liquibase changeset: say so.
+- Database: with `incrementalChangelog` off (the default), JHipster rewrites the initial changelog, so a database with data needs a hand-written changeset. For a project with real data, suggest turning `incrementalChangelog` on. With it on, read the new changesets: a new required column, a removed field or a rename can fail or lose data. See [references/migrations.md](references/migrations.md).
 - Delete `model.jdl` or keep it, as the user prefers. The export has no secrets; a hook warns if a `.jdl` file gets one.
 - Suggest compiling and running the entity's tests: `./mvnw test -Dtest='<Entity>*'` or the Gradle equivalent.
-- Before a database with data runs the migration, read the new changesets: a new required column, a removed field or a rename can fail or lose data. See [references/migrations.md](references/migrations.md).
 
 ## Removing an entity
 
-JDL never deletes an entity, and there is no generator command for it. Ask the user to confirm, then:
+JDL never deletes an entity, and there is no generator command for it. The helper does the mechanical part. Ask the user to confirm, then preview:
 
-1. list the entity's files: `node "${CLAUDE_PLUGIN_ROOT}/scripts/jh.mjs" files <Name>` (Java classes, Liquibase changelogs, client folder, i18n files, tests);
-2. show the list, and delete those files and `.jhipster/<Name>.json` once the user agrees;
-3. remove its references from shared files: `master.xml`, `CacheConfiguration.java`, the navbar, the entity routes and `global.json` i18n entries, and relationships in other entities (re-apply their JDL afterwards);
-4. its name stays in `.yo-rc.json`'s `entities` list, which the plugin protects: ask the user to remove it, or to allow the edit with `JHIPSTER_AGENT_ALLOW_CONFIG_EDITS=1`.
+```bash
+node "${CLAUDE_PLUGIN_ROOT}/scripts/jh.mjs" remove <Name> --dry-run
+```
 
-Then compile and run the tests.
+It refuses while other entities have relationships to it: remove those first (export, delete them from the JDL, apply with `--allow-removals` once the user agrees). Otherwise it lists the files it would delete and the shared files it would edit (`.yo-rc.json`, `master.xml`, the cache configuration). Show the list, then run it without `--dry-run`.
+
+It ends with the places that still mention the entity: the entity routes, the menu, `global.json` translations in every language. Edit each with your file edit tool, removing the whole route, menu entry or translation, and leave unrelated matches alone.
+
+A database that already has the table keeps it: say so, and offer a Liquibase changeset that drops it (see [references/migrations.md](references/migrations.md)). Then compile and run the tests.

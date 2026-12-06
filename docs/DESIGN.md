@@ -52,7 +52,8 @@ Each workaround below belongs in generator-jhipster. When it lands there, the pl
 | Output parsed from `create`/`force` lines | A JSON result for a run: files written, entities, warnings |
 | `validate` declares existing entities as stubs; checks field types and reserved names | A `jhipster jdl --validate` that knows the project, with field types and reserved names checked by the importer |
 | `export` strips `jwtSecretKey` and other secrets from the exported JDL | `jhipster export-jdl` leaving secrets out by default |
-| `files <Entity>` lists an entity's generated files for a removal | A `jhipster entity <Name> --remove` |
+| `files <Entity>` and `remove <Entity>` delete an entity's files and shared references | A `jhipster entity <Name> --remove` |
+| `apply` lists the fields and relationships a JDL removes, and stops before removing any | A model diff in `jhipster jdl` output, and a confirmation before dropping fields |
 | The SessionStart summary | An `AGENTS.md` generated into every application |
 
 ## Next
