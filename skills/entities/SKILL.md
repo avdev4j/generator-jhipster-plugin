@@ -6,6 +6,8 @@ argument-hint: "[the model change]"
 
 # Change the entities of a JHipster application
 
+> The helper `jh.mjs` ships with these skills. If a command below still shows an unexpanded `${…}` placeholder, use the helper command given at session start, or `scripts/jh.mjs` two folders above this file.
+
 The model lives in `.jhipster/*.json`, written by the generator from JDL. A change goes: export the model to JDL, edit the JDL, check it, preview, apply. The apply step regenerates only the entities whose definition changed, so custom code in the others is not touched.
 
 ## 1. Start from a clean tree

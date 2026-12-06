@@ -1,0 +1,14 @@
+{
+  "name": "jhipster",
+  "version": "0.2.0",
+  "description": "Skills and hooks that teach coding agents to drive the JHipster generator: create apps from JDL, change entities without regenerating the rest, upgrade, and keep generator-owned files safe.",
+  "skills": "./skills/",
+  "hooks": "./hooks/hooks.json",
+  "interface": {
+    "displayName": "JHipster",
+    "shortDescription": "Drive the JHipster generator from your coding agent",
+    "developerName": "avdev4j",
+    "category": "Coding",
+    "websiteURL": "https://github.com/avdev4j/generator-jhipster-plugin"
+  }
+}

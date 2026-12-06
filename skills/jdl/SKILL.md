@@ -6,6 +6,8 @@ allowed-tools: Read, Grep, Glob
 
 # JHipster JDL
 
+> The helper `jh.mjs` ships with these skills. If a command below still shows an unexpanded `${…}` placeholder, use the helper command given at session start, or `scripts/jh.mjs` two folders above this file.
+
 JDL describes JHipster applications, entities, relationships and deployments in one text file. The generator turns it into code; nothing in the generated code should be the first place a model change is made.
 
 ## Check every JDL you write

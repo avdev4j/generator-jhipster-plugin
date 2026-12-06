@@ -10,6 +10,8 @@ An agent plugin for [JHipster](https://www.jhipster.tech). It does not wrap the 
 - `hooks/hooks.json`: SessionStart context, guards on generator-owned files and full regenerations, JDL checks after writes.
 - `scripts/jh.mjs`: the helper CLI the skills and hooks call. No dependencies, Node 22+.
 - `scripts/lib/*.mjs`: its modules. `generator.mjs` finds and runs generator-jhipster, `jdl.mjs` reads and validates JDL, `apply.mjs` does the selective apply, `hooks.mjs` the hook handlers.
+- `scripts/install.mjs`: installs the skills (and hooks for Codex and Cursor) for agents other than Claude Code; `docs/INSTALL.md` documents it.
+- `.codex-plugin/`, `.cursor-plugin/`, `.antigravity-plugin/`: the same plugin for other agents' plugin systems; `hooks/cursor-hooks.json` is Cursor's hook schema.
 - `docs/DESIGN.md`: why it is built this way. Update it when a decision changes.
 
 ## Rules
@@ -17,7 +19,7 @@ An agent plugin for [JHipster](https://www.jhipster.tech). It does not wrap the 
 - Skills never invent JHipster options. They point to `jhipster describe` and `--help`, which are the source of truth.
 - Hooks must never throw or block on their own failure: an error is written to stderr and the hook prints nothing.
 - Every workaround in `scripts/` for something the generator does not do yet is listed in `docs/DESIGN.md` under "Upstream", with the generator change that would remove it.
-- Do not name other vendors' products in this repository.
+- Name other coding agents only where needed to install or support them (`docs/INSTALL.md`, `scripts/install.mjs`).
 
 ## Commands
 
@@ -31,4 +33,4 @@ claude --plugin-dir .   # try the plugin locally
 
 Run `npm run check` and `npm test` before considering a change done. CI runs both on Node 22 and 24 with JHipster 9.5.0.
 
-When changing a skill, try it in a real session on a generated app, and keep the version in `.claude-plugin/plugin.json` and `package.json` in step.
+When changing a skill, try it in a real session on a generated app, and keep the version in `package.json` and every `*-plugin/plugin.json` in step (`npm run check` enforces it).

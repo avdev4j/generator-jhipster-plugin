@@ -6,6 +6,8 @@ allowed-tools: Read, Glob, Bash(node --version), Bash(jhipster --version), Bash(
 
 # JHipster setup
 
+> The helper `jh.mjs` ships with these skills. If a command below still shows an unexpanded `${…}` placeholder, use the helper command given at session start, or `scripts/jh.mjs` two folders above this file.
+
 Run the plugin's context check. It reads files only and starts no generator:
 
 ```bash

@@ -1,17 +1,56 @@
-// Hook handlers. Each takes the hook input (parsed JSON from stdin) and returns the JSON to print,
-// or undefined to print nothing. They never throw: a broken hook must not block the agent.
+// Hook handlers, shared by every agent that runs hooks.
+//
+// Each handler takes the hook input (parsed JSON from stdin) and returns a neutral result:
+//   { context: string }          text for the agent (SessionStart, or a warning after a write)
+//   { deny: string }             refuse the tool call, with the reason for the agent
+//   { block: string }            after a tool call: report a problem the agent must fix
+//   undefined                    nothing to say
+// `formatOutput()` turns it into the JSON a given agent expects. Handlers never throw: a broken
+// hook must not block the agent.
 import fs from 'node:fs';
 import path from 'node:path';
 import { describeProject, findProjectDir, listEntities } from './project.mjs';
 import { findGenerator } from './generator.mjs';
 import { validateJdl } from './jdl.mjs';
 
-const pluginRoot = () => process.env.CLAUDE_PLUGIN_ROOT ?? path.resolve(import.meta.dirname, '..', '..');
-const jh = () => `node "${path.join(pluginRoot(), 'scripts', 'jh.mjs')}"`;
+const pluginRoot = () =>
+  process.env.JHIPSTER_AGENT_HOME ?? process.env.CLAUDE_PLUGIN_ROOT ?? process.env.PLUGIN_ROOT ?? path.resolve(import.meta.dirname, '..', '..');
+export const helperCommand = () => `node "${path.join(pluginRoot(), 'scripts', 'jh.mjs')}"`;
+
+/** The working directory of the session, whatever the agent calls it. */
+export function inputCwd(input) {
+  return input.cwd ?? input.workspace_roots?.[0] ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
+}
+
+/** The shell command of a tool call: Bash (Claude Code, Codex), Shell or beforeShellExecution (Cursor). */
+export function inputCommand(input) {
+  if (typeof input.command === 'string') return input.command;
+  const name = input.tool_name ?? '';
+  const command = input.tool_input?.command;
+  if (typeof command !== 'string') return undefined;
+  return name === 'apply_patch' ? undefined : command;
+}
+
+/**
+ * The files a tool call writes. Claude Code and Cursor give `file_path`; Codex's apply_patch gives
+ * the patch text in `command`, with one `*** Add|Update|Delete File: <path>` line per file.
+ */
+export function inputFiles(input) {
+  const ti = input.tool_input ?? {};
+  const files = [];
+  for (const key of ['file_path', 'path', 'notebook_path']) if (typeof ti[key] === 'string') files.push(ti[key]);
+  if (typeof input.file_path === 'string') files.push(input.file_path);
+  const patch = input.tool_name === 'apply_patch' ? ti.command ?? ti.input ?? ti.patch : typeof ti.patch === 'string' ? ti.patch : undefined;
+  if (typeof patch === 'string') {
+    for (const m of patch.matchAll(/^\*\*\* (?:Add|Update|Delete) File: (.+)$/gm)) files.push(m[1].trim());
+    for (const m of patch.matchAll(/^\*\*\* Move to: (.+)$/gm)) files.push(m[1].trim());
+  }
+  return [...new Set(files)];
+}
 
 /** SessionStart: in a JHipster project, tell the agent what it is and which skills to use. */
 export function sessionStart(input) {
-  const projectDir = findProjectDir(input.cwd ?? process.cwd());
+  const projectDir = findProjectDir(inputCwd(input));
   if (!projectDir) return undefined;
   const p = describeProject(projectDir);
   const c = p.config;
@@ -22,73 +61,103 @@ export function sessionStart(input) {
   const lines = [
     `This is a JHipster project: ${p.baseName ?? 'unnamed'} (${stack || 'config unknown'}), generated with JHipster ${p.jhipsterVersion ?? 'unknown'}, at ${projectDir}.`,
     `Entities: ${entities}.`,
-    'The jhipster plugin is installed. For any change to entities, relationships, enums or options, use its skills rather than editing generated code by hand:',
-    '- jhipster:entities to add or change entities and relationships (export-jdl, edit, preview, apply only the changed entities);',
-    '- jhipster:jdl to write or check JDL; jhipster:upgrade to move to a new JHipster version; jhipster:setup if the jhipster CLI is missing.',
+    'JHipster skills are installed. For any change to entities, relationships, enums or options, use them rather than editing generated code by hand:',
+    '- the entities skill to add or change entities and relationships (export-jdl, edit, preview, apply only the changed entities);',
+    '- the jdl skill to write or check JDL; the upgrade skill to move to a new JHipster version; the setup skill if the jhipster CLI is missing.',
+    `The skills' helper command is: ${helperCommand()}`,
     'Never invent a JHipster option: check `jhipster describe --config <name>` or `jhipster <command> --help`. .jhipster/*.json and .yo-rc.json are written by the generator, not by hand.',
     "The project's own CLAUDE.md or AGENTS.md takes precedence over these hints.",
   ];
-  return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: lines.join('\n') } };
+  return { context: lines.join('\n') };
 }
 
 const ENTITY_FILE = /(^|[\\/])\.jhipster[\\/][^\\/]+\.json$/;
 
-/** PreToolUse on Edit/Write/MultiEdit: refuse hand edits of the generator's own config files. */
+/** PreToolUse on file writes: refuse hand edits of the generator's own config files. */
 export function guardEdit(input) {
   if (process.env.JHIPSTER_AGENT_ALLOW_CONFIG_EDITS === '1') return undefined;
-  const file = input.tool_input?.file_path ?? input.tool_input?.path;
-  if (typeof file !== 'string') return undefined;
-  const isYoRc = path.basename(file) === '.yo-rc.json';
-  if (!isYoRc && !ENTITY_FILE.test(file)) return undefined;
-  const reason = isYoRc
-    ? '.yo-rc.json is written by the JHipster generator. Change an option with `jhipster --<option> <value> --force` (check the name with `jhipster describe --config <name>`), or with a JDL application block. If a hand edit is really needed, ask the user to set JHIPSTER_AGENT_ALLOW_CONFIG_EDITS=1.'
-    : `.jhipster/*.json files are written by the JHipster generator from JDL. Change the model in JDL instead: \`jhipster export-jdl model.jdl\`, edit model.jdl, then \`${jh()} apply model.jdl\` (see the jhipster:entities skill). If a hand edit is really needed, ask the user to set JHIPSTER_AGENT_ALLOW_CONFIG_EDITS=1.`;
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
+  const files = inputFiles(input);
+  const yoRc = files.find(f => path.basename(f) === '.yo-rc.json');
+  const entityFile = files.find(f => ENTITY_FILE.test(f));
+  if (!yoRc && !entityFile) return undefined;
+  const escape = 'If a hand edit is really needed, ask the user to set JHIPSTER_AGENT_ALLOW_CONFIG_EDITS=1.';
+  const deny = yoRc
+    ? `.yo-rc.json is written by the JHipster generator. Change an option with \`jhipster --<option> <value> --force\` (check the name with \`jhipster describe --config <name>\`), or with a JDL application block. ${escape}`
+    : `.jhipster/*.json files are written by the JHipster generator from JDL. Change the model in JDL instead: \`jhipster export-jdl model.jdl\`, edit model.jdl, then \`${helperCommand()} apply model.jdl\` (see the entities skill). ${escape}`;
+  return { deny };
 }
 
 const JDL_RUN = /(^|[\s;&|(])(?:npx\s+(?:-y\s+|--yes\s+)?)?(?:jhipster|generator-jhipster)\s+(?:jdl|import-jdl)\b/;
 
 /**
- * PreToolUse on Bash: `jhipster jdl` on a project that already has entities regenerates, with
- * --force, every entity in the file. Send the agent to the selective apply instead.
+ * PreToolUse on shell commands: `jhipster jdl` on a project that already has entities
+ * regenerates, with --force, every entity in the file. Send the agent to the selective apply.
  */
 export function guardBash(input) {
-  const command = input.tool_input?.command;
+  const command = inputCommand(input);
   if (typeof command !== 'string' || !JDL_RUN.test(command)) return undefined;
   if (/--json-only\b/.test(command) || /\bJHIPSTER_AGENT_FULL=1\b/.test(command)) return undefined;
-  const projectDir = findProjectDir(input.cwd ?? process.cwd());
+  const projectDir = findProjectDir(inputCwd(input));
   if (!projectDir || listEntities(projectDir).length === 0) return undefined;
-  const reason = [
+  const deny = [
     `This project already has entities (${listEntities(projectDir).join(', ')}). \`jhipster jdl\` would regenerate, with --force, every entity in the JDL, overwriting custom code in all of them.`,
-    `Use \`${jh()} apply <file>.jdl\` instead: it updates .jhipster/ and regenerates only the entities that changed. Add --dry-run first to list the files it would touch.`,
+    `Use \`${helperCommand()} apply <file>.jdl\` instead: it updates .jhipster/ and regenerates only the entities that changed. Add --dry-run first to list the files it would touch.`,
     'To regenerate everything on purpose (for example to change application options through an application block), prefix the command with JHIPSTER_AGENT_FULL=1.',
   ].join('\n');
-  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: reason } };
+  return { deny };
 }
 
-/** PostToolUse on Write/Edit/MultiEdit of a .jdl file: validate it and report errors to the agent. */
+/** PostToolUse on file writes: validate written .jdl files and report errors to the agent. */
 export async function validateJdlFile(input) {
-  const file = input.tool_input?.file_path;
-  if (typeof file !== 'string' || !file.endsWith('.jdl')) return undefined;
-  const full = path.resolve(input.cwd ?? process.cwd(), file);
-  if (!fs.existsSync(full)) return undefined;
-  const projectDir = findProjectDir(path.dirname(full));
-  const generator = findGenerator(projectDir ?? path.dirname(full));
-  if (!generator) return undefined;
-  const result = await validateJdl(fs.readFileSync(full, 'utf8'), { projectDir, generator });
-  if (result.ok === false) {
-    return {
-      decision: 'block',
-      reason: `JDL check failed for ${file} (generator-jhipster ${generator.version}):\n${result.errors.join('\n')}${result.warnings.length ? `\nWarnings:\n${result.warnings.join('\n')}` : ''}`,
-    };
+  const cwd = inputCwd(input);
+  const reports = [];
+  let failed = false;
+  for (const file of inputFiles(input).filter(f => f.endsWith('.jdl'))) {
+    const full = path.resolve(cwd, file);
+    if (!fs.existsSync(full)) continue;
+    const projectDir = findProjectDir(path.dirname(full));
+    const generator = findGenerator(projectDir ?? path.dirname(full));
+    if (!generator) continue;
+    const result = await validateJdl(fs.readFileSync(full, 'utf8'), { projectDir, generator });
+    const warnings = result.warnings.length ? `\nWarnings:\n${result.warnings.join('\n')}` : '';
+    if (result.ok === false) {
+      failed = true;
+      reports.push(`JDL check failed for ${file} (generator-jhipster ${generator.version}):\n${result.errors.join('\n')}${warnings}`);
+    } else if (warnings) {
+      reports.push(`JDL check passed for ${file} with warnings:${warnings}`);
+    }
   }
-  if (result.warnings.length) {
-    return {
-      hookSpecificOutput: {
-        hookEventName: 'PostToolUse',
-        additionalContext: `JDL check passed for ${file} with warnings:\n${result.warnings.join('\n')}`,
-      },
-    };
+  if (!reports.length) return undefined;
+  return failed ? { block: reports.join('\n\n') } : { context: reports.join('\n\n') };
+}
+
+/**
+ * Turns a neutral result into the output an agent expects.
+ * - `claude` (default): Claude Code, Codex and other hosts that use Claude Code's hook schema.
+ * - `cursor`: Cursor's hook schema (camelCase events, `permission`, `additional_context`).
+ */
+export function formatOutput(result, { event, format = 'claude' }) {
+  if (!result) return undefined;
+  if (format === 'cursor') {
+    if (result.deny) return { permission: 'deny', agent_message: result.deny, user_message: firstLine(result.deny) };
+    const text = result.block ?? result.context;
+    return text ? { additional_context: text } : undefined;
   }
+  if (result.deny) {
+    return { hookSpecificOutput: { hookEventName: event, permissionDecision: 'deny', permissionDecisionReason: result.deny } };
+  }
+  if (result.block) return { decision: 'block', reason: result.block };
+  if (result.context) return { hookSpecificOutput: { hookEventName: event, additionalContext: result.context } };
   return undefined;
 }
+
+function firstLine(text) {
+  return text.split('\n')[0];
+}
+
+export const HOOKS = {
+  'session-start': { handler: sessionStart, event: 'SessionStart' },
+  'guard-edit': { handler: guardEdit, event: 'PreToolUse' },
+  'guard-bash': { handler: guardBash, event: 'PreToolUse' },
+  'validate-jdl': { handler: validateJdlFile, event: 'PostToolUse' },
+};

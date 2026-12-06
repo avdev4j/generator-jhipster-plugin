@@ -6,6 +6,8 @@ argument-hint: "[what the app should do]"
 
 # Create a JHipster application
 
+> The helper `jh.mjs` ships with these skills. If a command below still shows an unexpanded `${…}` placeholder, use the helper command given at session start, or `scripts/jh.mjs` two folders above this file.
+
 A new application is generated from one JDL file holding an `application` block and, optionally, the entities. Writing the JDL first lets the user review the whole design before anything is generated.
 
 ## 1. Check the environment

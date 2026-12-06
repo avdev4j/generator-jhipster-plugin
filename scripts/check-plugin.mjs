@@ -43,6 +43,18 @@ const marketplace = readJson(path.join(root, '.claude-plugin/marketplace.json'))
 if (plugin && pkg && plugin.version !== pkg.version) {
   fail(`version mismatch: plugin.json ${plugin.version}, package.json ${pkg.version}`);
 }
+// Every agent's manifest carries the same name and version.
+for (const manifest of ['.codex-plugin/plugin.json', '.cursor-plugin/plugin.json', '.antigravity-plugin/plugin.json']) {
+  const file = path.join(root, manifest);
+  if (!fs.existsSync(file)) continue;
+  const other = readJson(file);
+  if (!other || !plugin) continue;
+  if (other.version !== plugin.version) fail(`version mismatch: ${manifest} ${other.version}, plugin.json ${plugin.version}`);
+  if (other.name !== plugin.name) fail(`name mismatch: ${manifest} ${other.name}, plugin.json ${plugin.name}`);
+  for (const key of ['skills', 'hooks']) {
+    if (typeof other[key] === 'string' && !fs.existsSync(path.join(root, other[key]))) fail(`${manifest}: ${key} path ${other[key]} does not exist`);
+  }
+}
 if (plugin && marketplace) {
   const entry = marketplace.plugins?.find(p => p.name === plugin.name);
   if (!entry) fail(`marketplace.json lists no plugin named ${plugin.name}`);
@@ -89,12 +101,15 @@ for (const f of files.filter(f => f.endsWith('.md'))) {
 }
 
 // 5. Hook commands point at existing scripts
-const hooks = readJson(path.join(root, 'hooks/hooks.json'));
-for (const groups of Object.values(hooks?.hooks ?? {})) {
-  for (const g of groups) {
-    for (const h of g.hooks) {
-      const m = /\$\{CLAUDE_PLUGIN_ROOT\}\/([^"\s]+)/.exec(h.command);
-      if (m && !fs.existsSync(path.join(root, m[1]))) fail(`hooks/hooks.json: ${m[1]} does not exist`);
+for (const hooksFile of ['hooks/hooks.json', 'hooks/cursor-hooks.json']) {
+  const hooks = readJson(path.join(root, hooksFile));
+  for (const groups of Object.values(hooks?.hooks ?? {})) {
+    for (const g of groups) {
+      for (const h of g.hooks ?? [g]) {
+        const m = /(?:\$\{CLAUDE_PLUGIN_ROOT\}\/|\.\/)(scripts\/[^"\s]+)/.exec(h.command);
+        if (!m) fail(`${hooksFile}: cannot find the script in "${h.command}"`);
+        else if (!fs.existsSync(path.join(root, m[1]))) fail(`${hooksFile}: ${m[1]} does not exist`);
+      }
     }
   }
 }
