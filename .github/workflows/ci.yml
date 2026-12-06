@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Node ${{ matrix.node }}, JHipster ${{ matrix.jhipster }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+        jhipster: ['9.5.0']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Static checks (manifests, skills, links)
+        run: npm run check
+      - name: Unit tests
+        run: npm run test:unit
+      - name: Install generator-jhipster ${{ matrix.jhipster }}
+        run: npm install -g generator-jhipster@${{ matrix.jhipster }}
+      - name: All tests, with the real generator
+        run: npm test
