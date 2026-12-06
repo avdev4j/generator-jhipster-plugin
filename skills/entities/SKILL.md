@@ -66,9 +66,10 @@ git diff --stat
 ```
 
 - Look for custom code the regeneration overwrote in the changed entities (`git diff` on their `Resource`, `Service` and component files) and restore it with the user's agreement.
-- Check the database migration. With `incrementalChangelog` off (the default), JHipster rewrites the entity's initial changelog instead of adding a migration, so a database that already has data needs a new Liquibase changeset: say so. With it on, read the new changesets: a new required column, a removed field or a rename can fail or lose data. See [references/migrations.md](references/migrations.md).
+- With `incrementalChangelog` off (the default), JHipster rewrites the entity's initial changelog instead of adding a migration. On a database that already has data, the user needs a new Liquibase changeset: say so.
 - Delete `model.jdl` or keep it, as the user prefers, but remove `jwtSecretKey` from any copy that is committed.
 - Suggest compiling and running the entity's tests: `./mvnw test -Dtest='<Entity>*'` or the Gradle equivalent.
+- Before a database with data runs the migration, read the new changesets: a new required column, a removed field or a rename can fail or lose data. See [references/migrations.md](references/migrations.md).
 
 ## Removing an entity
 
