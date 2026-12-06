@@ -8,8 +8,8 @@
 //                                            apply entity JDL, regenerating only changed entities
 //   jh.mjs export [file.jdl] [--keep-secrets] export the model to JDL (default model.jdl), no secrets
 //   jh.mjs files <Entity> [--json]           list the files generated for an entity
-//   jh.mjs remove <Entity> [--dry-run] [--json]
-//                                            delete an entity's files and its shared references
+//   jh.mjs remove <Entity> [--yes] [--json]  preview removing an entity; --yes (after the user
+//                                            agreed) deletes its files and shared references
 //   jh.mjs hook <session-start|guard-edit|guard-bash|validate-jdl> [--format claude|cursor]
 //                                            hook entry point (reads the hook input on stdin)
 import fs from 'node:fs';
@@ -43,7 +43,7 @@ async function main(argv) {
     case 'files':
       return files(args[0], json);
     case 'remove':
-      return remove(args[0], { dryRun: flags.has('--dry-run'), json });
+      return remove(args[0], { dryRun: flags.has('--dry-run') || !flags.has('--yes'), json });
     case 'hook':
       return hook(args[0], rest.find(a => a.startsWith('--format='))?.slice(9) ?? (rest.includes('--format') ? rest[rest.indexOf('--format') + 1] : 'claude'));
     default:
@@ -186,14 +186,18 @@ function files(entity, json) {
   return list.length ? 0 : 1;
 }
 
+const CONFIRM_REMOVE = entity =>
+  `Nothing was changed. STOP: show the user this list and the data impact (the ${entity} table and its data stay in existing databases), and wait for their explicit yes. Only then run \`jh.mjs remove ${entity} --yes\`.`;
+
 function remove(entity, { dryRun, json }) {
-  if (!entity) return usage('remove <Entity> [--dry-run]');
+  if (!entity) return usage('remove <Entity> [--yes]');
   const projectDir = findProjectDir(process.cwd());
   if (!projectDir) {
     process.stderr.write('Not inside a JHipster project.\n');
     return 1;
   }
   const result = removeEntity(projectDir, entity, { dryRun });
+  if (result.ok && dryRun) result.needsConfirmation = CONFIRM_REMOVE(entity);
   if (json) {
     print({ projectDir, ...result });
     return result.ok ? 0 : 1;
@@ -209,7 +213,8 @@ function remove(entity, { dryRun, json }) {
     lines.push(`Still mentioning ${entity}${dryRun ? ' (after the changes above)' : ''}: edit these by hand, removing the whole route, menu entry or translation they belong to:`);
     lines.push(...result.remaining.map(l => `  ${l.file}:${l.line}: ${l.text}`));
   }
-  lines.push('Then compile and run the tests. A database that already has the table needs a Liquibase changeset to drop it.');
+  if (dryRun) lines.push(CONFIRM_REMOVE(entity));
+  else lines.push('A database that already has the table keeps it and its data. Tell the user; write a changeset that drops it only if they ask.');
   process.stdout.write(lines.join('\n') + '\n');
   return 0;
 }

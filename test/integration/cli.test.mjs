@@ -142,12 +142,16 @@ test('remove deletes an entity, edits shared files and lists what is left', { sk
   assert.equal(refused.ok, false);
   assert.deepEqual(refused.referencedBy, ['Product.category']);
 
-  const preview = JSON.parse(jh('remove', 'Tag', '--dry-run', '--json').stdout);
+  // Without --yes it only previews, and says to wait for the user.
+  const preview = JSON.parse(jh('remove', 'Tag', '--json').stdout);
   assert.equal(preview.ok, true);
+  assert.equal(preview.dryRun, true);
+  assert.match(preview.needsConfirmation, /wait for their explicit yes/);
   assert.ok(preview.deleted.includes('src/main/java/com/example/shop/domain/Tag.java'));
   assert.ok(fs.existsSync(path.join(dir, 'src/main/java/com/example/shop/domain/Tag.java')), 'preview deletes nothing');
+  assert.match(read('.yo-rc.json'), /"Tag"/);
 
-  const out = JSON.parse(jh('remove', 'Tag', '--json').stdout);
+  const out = JSON.parse(jh('remove', 'Tag', '--yes', '--json').stdout);
   assert.equal(out.ok, true);
   for (const f of out.deleted) assert.ok(!fs.existsSync(path.join(dir, f)), f);
   assert.ok(!JSON.parse(read('.yo-rc.json'))['generator-jhipster'].entities.includes('Tag'));
