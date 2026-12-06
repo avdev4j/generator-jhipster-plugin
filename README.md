@@ -63,6 +63,8 @@ node scripts/jh.mjs context                       # environment and project summ
 node scripts/jh.mjs validate model.jdl            # check JDL in under a second
 node scripts/jh.mjs apply model.jdl --dry-run     # list the files a model change would touch
 node scripts/jh.mjs apply model.jdl               # apply it, regenerating only changed entities
+node scripts/jh.mjs export model.jdl              # export the model to JDL, without secrets
+node scripts/jh.mjs files Product                 # list the files generated for an entity
 ```
 
 Add `--json` for machine-readable output.

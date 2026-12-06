@@ -1,4 +1,6 @@
 // Light JDL helpers: find top-level blocks, and validate JDL with the generator's own importer.
+import fs from 'node:fs';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { listEntities, readYoRc } from './project.mjs';
 import { stripAnsi } from './generator.mjs';
@@ -65,6 +67,18 @@ export const FIELD_TYPES = new Set([
   'ZonedDateTime', 'Instant', 'Duration', 'Blob', 'AnyBlob', 'ImageBlob', 'TextBlob', 'byte[]', 'ByteBuffer',
 ]);
 
+/** The generator's reserved-word checks, when this version ships them where we expect. */
+async function loadReservedKeywords(generator) {
+  try {
+    const file = path.join(generator.root, 'dist', 'lib', 'jhipster', 'reserved-keywords.js');
+    if (!fs.existsSync(file)) return undefined;
+    const mod = await import(pathToFileURL(file).href);
+    return typeof mod.isReservedClassName === 'function' ? mod : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Names declared with `entity X` at the top level. */
 export function declaredEntities(jdl) {
   const names = [];
@@ -127,13 +141,23 @@ export async function validateJdl(content, { projectDir, generator } = {}) {
   let entities = [];
   let applications = [];
   if (state) {
-    // The importer accepts any identifier as a field type; the generator fails later on it.
+    // The importer accepts these; the generator fails on them later, after writing files.
+    const reserved = await loadReservedKeywords(generator);
+    const clientFramework = config?.clientFramework;
     for (const entity of state.exportedEntities ?? []) {
+      if (stubs.includes(entity.name)) continue;
+      if (reserved?.isReservedClassName(entity.name)) {
+        errors.push(`${entity.name}: a Java, TypeScript or JHipster reserved word; JHipster refuses it as an entity name. Pick a more specific name.`);
+      }
       for (const field of entity.fields ?? []) {
-        if (field.fieldValues !== undefined || FIELD_TYPES.has(field.fieldType)) continue;
-        errors.push(
-          `${entity.name}.${field.fieldName}: unknown field type '${field.fieldType}'. Use one of ${[...FIELD_TYPES].join(', ')}, or a declared enum.`,
-        );
+        const where = `${entity.name}.${field.fieldName}`;
+        if (field.fieldValues === undefined && !FIELD_TYPES.has(field.fieldType)) {
+          errors.push(`${where}: unknown field type '${field.fieldType}'. Use one of ${[...FIELD_TYPES].join(', ')}, or a declared enum.`);
+          continue;
+        }
+        if (reserved?.isReservedFieldName?.(field.fieldName, clientFramework)) {
+          errors.push(`${where}: '${field.fieldName}' is a reserved word in the generated code. Rename the field.`);
+        }
       }
     }
     entities = (state.exportedEntities ?? []).map(e => e.name).filter(n => !stubs.includes(n));

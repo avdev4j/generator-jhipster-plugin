@@ -34,7 +34,7 @@ skills/jdl                        write and check JDL (+ references/jdl-referenc
 skills/entities                   change the model of an existing application
 skills/upgrade                    jhipster upgrade with git, conflict resolution
 hooks/hooks.json                  SessionStart, PreToolUse (Edit|Write|MultiEdit, Bash), PostToolUse (*.jdl)
-scripts/jh.mjs                    helper CLI: context, validate, apply [--dry-run], hook <name>
+scripts/jh.mjs                    helper CLI: context, validate, apply [--dry-run], export, files, hook <name>
 ```
 
 `jh.mjs` resolves generator-jhipster like the global `jhipster` binary does: the project's `node_modules` first, then the `jhipster` on `PATH` (`JHIPSTER_AGENT_GENERATOR` forces one). It runs it with `node <bin>`, no shell, `CI=true` and stdin closed, so a prompt fails at once instead of hanging.
@@ -49,7 +49,9 @@ Each workaround below belongs in generator-jhipster. When it lands there, the pl
 | `apply` diffs `.jhipster/` and runs `entities <changed>` | `jhipster jdl` regenerating only the entities the JDL changes |
 | `apply` strips `application`/`deployment` blocks | An option to apply only the entities of a full exported model; and a warning for entities no application lists, which are silently dropped today ([generator-jhipster#36801](https://github.com/jhipster/generator-jhipster/issues/36801)) |
 | Output parsed from `create`/`force` lines | A JSON result for a run: files written, entities, warnings |
-| `validate` declares existing entities as stubs; checks field types | A `jhipster jdl --validate` that knows the project, and field types checked by the importer |
+| `validate` declares existing entities as stubs; checks field types and reserved names | A `jhipster jdl --validate` that knows the project, with field types and reserved names checked by the importer |
+| `export` strips `jwtSecretKey` and other secrets from the exported JDL | `jhipster export-jdl` leaving secrets out by default |
+| `files <Entity>` lists an entity's generated files for a removal | A `jhipster entity <Name> --remove` |
 | The SessionStart summary | An `AGENTS.md` generated into every application |
 
 ## Next
