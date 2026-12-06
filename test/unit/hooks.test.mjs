@@ -55,9 +55,23 @@ test('inputCommand reads Bash, Shell and beforeShellExecution inputs, not patche
 test('guardEdit denies .jhipster/*.json and .yo-rc.json, allows the rest', () => {
   assert.ok(guardEdit({ tool_input: { file_path: path.join(project, '.jhipster', 'Product.json') } }).deny);
   assert.ok(guardEdit({ tool_input: { file_path: path.join(project, '.yo-rc.json') } }).deny);
-  assert.ok(guardEdit({ tool_name: 'apply_patch', tool_input: { command: '*** Update File: .yo-rc.json\n' } }).deny);
+  assert.ok(guardEdit({ tool_name: 'apply_patch', cwd: project, tool_input: { command: '*** Update File: .yo-rc.json\n' } }).deny);
   assert.equal(guardEdit({ tool_input: { file_path: path.join(project, 'src', 'Product.java') } }), undefined);
   assert.equal(guardEdit({ tool_input: { file_path: path.join(project, 'model.jdl') } }), undefined);
+});
+
+test('guardEdit allows a new .yo-rc.json and a deployment folder config', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'jh-deploy-'));
+  try {
+    const file = path.join(dir, '.yo-rc.json');
+    assert.equal(guardEdit({ tool_input: { file_path: file } }), undefined, 'new file');
+    fs.writeFileSync(file, JSON.stringify({ 'generator-jhipster': { deploymentType: 'docker-compose', appsFolders: ['shop'] } }));
+    assert.equal(guardEdit({ tool_input: { file_path: file } }), undefined, 'deployment config');
+    fs.writeFileSync(file, '{ not json');
+    assert.ok(guardEdit({ tool_input: { file_path: file } }).deny, 'unreadable config stays protected');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('guardEdit can be turned off by the user', () => {

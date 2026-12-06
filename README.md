@@ -14,6 +14,7 @@ The plugin uses your own `jhipster` CLI from the agent's shell. It adds no serve
 | `/jhipster:new-app` | Writes an `app.jdl` with you, checks it, and generates the application. |
 | `/jhipster:jdl` | Writes and fixes JDL, with a reference of fields, validations, relationships and options. |
 | `/jhipster:entities` | Changes the model of an existing app: export, edit, preview, then regenerate only the entities that changed. |
+| `/jhipster:deploy` | Generates Docker Compose, Kubernetes or CI/CD pipeline files, with the answers given up front instead of prompts. |
 | `/jhipster:upgrade` | Upgrades to a newer JHipster with `jhipster upgrade` and git, and resolves conflicts with you. |
 
 The agent picks these skills on its own from your request; the slash commands are there when you want one explicitly.
@@ -21,7 +22,7 @@ The agent picks these skills on its own from your request; the slash commands ar
 Hooks, active in every session:
 
 - **Session start**: in a JHipster project, tells the agent the app's stack, version and entities, and which skill to use. Silent elsewhere.
-- **Protected files**: hand edits of `.jhipster/*.json` and `.yo-rc.json` are refused, with the JDL route to take instead. Set `JHIPSTER_AGENT_ALLOW_CONFIG_EDITS=1` to allow them.
+- **Protected files**: hand edits of `.jhipster/*.json` and an existing application `.yo-rc.json` are refused, with the JDL route to take instead. Creating a new `.yo-rc.json`, or editing the one of a Docker Compose or Kubernetes deployment folder, is allowed: that is how the generator runs without prompts. Set `JHIPSTER_AGENT_ALLOW_CONFIG_EDITS=1` to allow them.
 - **No accidental full regeneration**: `jhipster jdl` on a project that has entities is refused, because it would overwrite every entity in the file; the agent is pointed to the selective apply. Prefix a command with `JHIPSTER_AGENT_FULL=1` to run it anyway.
 - **JDL check on write**: every `.jdl` file the agent writes is checked with the generator's own parser, and errors go straight back to the agent.
 
