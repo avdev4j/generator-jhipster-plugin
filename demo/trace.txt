@@ -1,0 +1,196 @@
+Plugin 0.2.0, generator-jhipster 9.5.0, Node v22.23.5
+
+==== 0. Session start in an empty folder: the hook stays silent ====
+$ echo '{"cwd":"<demo>"}' | jh.mjs hook session-start
+(no output: the hook has nothing to say)
+$ node <plugin>/scripts/jh.mjs context
+Node 22.23.5
+generator-jhipster 9.5.0 (global: /opt/node22/lib/node_modules/generator-jhipster)
+No .yo-rc.json in <demo> or above: not inside a JHipster project.
+[exit 0]
+
+==== 1. The agent writes app.jdl; the validate-jdl hook checks it ====
+application {
+  config {
+    baseName shop
+    applicationType monolith
+    packageName com.example.shop
+    authenticationType jwt
+    databaseType sql
+    prodDatabaseType postgresql
+    devDatabaseType h2Disk
+    buildTool maven
+    clientFramework no
+    cacheProvider no
+    enableHibernateCache false
+  }
+  entities *
+}
+
+entity Category {
+  name String required
+}
+
+entity Product {
+  name String required minlength(2)
+  price BigDecimal required min(0)
+}
+
+relationship ManyToOne {
+  Product{category(name)} to Category
+}
+$ echo '{"cwd":"<demo>","tool_name":"Write","tool_input":{"file_path":"<demo>/app.jdl"}}' | jh.mjs hook validate-jdl
+(no output: the hook has nothing to say)
+$ node <plugin>/scripts/jh.mjs validate app.jdl
+OK: app.jdl is valid JDL (generator-jhipster 9.5.0).
+Entities: Category, Product
+Application shop (monolith): Category, Product
+[exit 0]
+
+==== 2. A broken JDL is caught before anything is generated ====
+$ echo '{"cwd":"<demo>","tool_name":"Write","tool_input":{"file_path":"<demo>/broken.jdl"}}' | jh.mjs hook validate-jdl
+{
+  "decision": "block",
+  "reason": "JDL check failed for <demo>/broken.jdl (generator-jhipster 9.5.0):\nProduct.price: unknown field type 'Money'. Use one of String, Integer, Long, BigDecimal, Float, Double, UUID, Boolean, LocalDate, LocalTime, ZonedDateTime, Instant, Duration, Blob, AnyBlob, ImageBlob, TextBlob, byte[], ByteBuffer, or a declared enum."
+}
+$ node <plugin>/scripts/jh.mjs validate broken.jdl
+INVALID: broken.jdl
+error: Product.price: unknown field type 'Money'. Use one of String, Integer, Long, BigDecimal, Float, Double, UUID, Boolean, LocalDate, LocalTime, ZonedDateTime, Instant, Duration, Blob, AnyBlob, ImageBlob, TextBlob, byte[], ByteBuffer, or a declared enum.
+[exit 1]
+
+==== 3. Generate the application (the new-app skill runs the real generator) ====
+$ jhipster jdl app.jdl --force --skip-git --skip-install
+     info KeyStore '<demo>/src/main/resources/config/tls/keystore.p12' generated successfully.
+√ Spring Boot 4.2.0 application generated successfully.
+Generated: 164 files under src/, entities in .jhipster/: Category.json Product.json 
+Committed the generated app as the baseline for the diffs below.
+
+==== 4. New session in the project: the hook now describes it ====
+$ echo '{"cwd":"<demo>"}' | jh.mjs hook session-start
+{
+  "hookSpecificOutput": {
+    "hookEventName": "SessionStart",
+    "additionalContext": "This is a JHipster project: shop (monolith, maven, sql/postgresql, no, jwt), generated with JHipster 9.5.0, at <demo>.\nEntities: Category, Product.\nJHipster skills are installed. For any change to entities, relationships, enums or options, use them rather than editing generated code by hand:\n- the entities skill to add or change entities and relationships (export-jdl, edit, preview, apply only the changed entities);\n- the jdl skill to write or check JDL; the upgrade skill to move to a new JHipster version; the setup skill if the jhipster CLI is missing.\nThe skills' helper command is: node \"<plugin>/scripts/jh.mjs\"\nNever invent a JHipster option: check `jhipster describe --config <name>` or `jhipster <command> --help`. .jhipster/*.json and .yo-rc.json are written by the generator, not by hand.\nThe project's own CLAUDE.md or AGENTS.md takes precedence over these hints."
+  }
+}
+$ node <plugin>/scripts/jh.mjs context
+Node 22.23.5
+generator-jhipster 9.5.0 (global: /opt/node22/lib/node_modules/generator-jhipster)
+Project shop at <demo>, generated with JHipster 9.5.0
+Config: applicationType=monolith, packageName=com.example.shop, authenticationType=jwt, databaseType=sql, prodDatabaseType=postgresql, buildTool=maven, clientFramework=no, cacheProvider=no, nativeLanguage=en, languages=[en]
+Entities (2): Category, Product
+[exit 0]
+
+==== 5. The guards refuse the shortcuts ====
+$ echo '{"cwd":"<demo>","tool_name":"Bash","tool_input":{"command":"jhipster jdl app.jdl --force"}}' | jh.mjs hook guard-bash
+{
+  "hookSpecificOutput": {
+    "hookEventName": "PreToolUse",
+    "permissionDecision": "deny",
+    "permissionDecisionReason": "This project already has entities (Category, Product). `jhipster jdl` would regenerate, with --force, every entity in the JDL, overwriting custom code in all of them.\nUse `node \"<plugin>/scripts/jh.mjs\" apply <file>.jdl` instead: it updates .jhipster/ and regenerates only the entities that changed. Add --dry-run first to list the files it would touch.\nTo regenerate everything on purpose (for example to change application options through an application block), prefix the command with JHIPSTER_AGENT_FULL=1."
+  }
+}
+$ echo '{"cwd":"<demo>","tool_name":"Edit","tool_input":{"file_path":"<demo>/.jhipster/Product.json"}}' | jh.mjs hook guard-edit
+{
+  "hookSpecificOutput": {
+    "hookEventName": "PreToolUse",
+    "permissionDecision": "deny",
+    "permissionDecisionReason": ".jhipster/*.json files are written by the JHipster generator from JDL. Change the model in JDL instead: `node \"<plugin>/scripts/jh.mjs\" export model.jdl`, edit model.jdl, then `node \"<plugin>/scripts/jh.mjs\" apply model.jdl` (see the entities skill). If a hand edit is really needed, ask the user to set JHIPSTER_AGENT_ALLOW_CONFIG_EDITS=1."
+  }
+}
+
+==== 6. Add an entity: edit the model, validate, preview ====
+$ # the agent edits the model: Review entity + Review -> Product relationship
+// The model of the existing app (as exported by `jh.mjs export`) plus one new entity.
+entity Category {
+  name String required
+}
+
+entity Product {
+  name String required minlength(2)
+  price BigDecimal required min(0)
+}
+
+entity Review {
+  rating Integer required min(1) max(5)
+  comment String maxlength(500)
+}
+
+relationship ManyToOne {
+  Product{category(name)} to Category
+  Review{product(name)} to Product
+}
+$ echo '{"cwd":"<demo>","tool_name":"Write","tool_input":{"file_path":"<demo>/model.jdl"}}' | jh.mjs hook validate-jdl
+(no output: the hook has nothing to say)
+$ node <plugin>/scripts/jh.mjs validate model.jdl
+OK: model.jdl is valid JDL (generator-jhipster 9.5.0).
+Entities: Category, Product, Review
+[exit 0]
+$ node <plugin>/scripts/jh.mjs apply model.jdl --dry-run
+Preview (nothing was written): entities Review.
+ran: jhipster jdl .jhipster-agent-<id>.jdl --json-only --force --skip-git && jhipster entities Review --force --skip-install
+would create 11, modify 2, delete 0 file(s):
+  + .jhipster/Review.json
+  + src/main/java/com/example/shop/domain/Review.java
+  + src/main/java/com/example/shop/repository/ReviewRepository.java
+  + src/main/java/com/example/shop/web/rest/ReviewResource.java
+  + src/main/resources/config/liquibase/changelog/<timestamp>_added_entity_Review.xml
+  + src/main/resources/config/liquibase/changelog/<timestamp>_added_entity_constraints_Review.xml
+  + src/main/resources/config/liquibase/fake-data/review.csv
+  + src/test/java/com/example/shop/domain/ReviewAsserts.java
+  + src/test/java/com/example/shop/domain/ReviewTest.java
+  + src/test/java/com/example/shop/domain/ReviewTestSamples.java
+  + src/test/java/com/example/shop/web/rest/ReviewResourceIT.java
+  ~ .yo-rc.json
+  ~ src/main/resources/config/liquibase/master.xml
+[exit 0]
+Files changed in the project by the preview: 0
+
+==== 7. Apply: only what changed is regenerated ====
+$ node <plugin>/scripts/jh.mjs apply model.jdl
+Applied: entities Review.
+ran: jhipster jdl .jhipster-agent-<id>.jdl --json-only --force --skip-git && jhipster entities Review --force --skip-install
+15 file(s) written. Review them with `git status` and `git diff`.
+[exit 0]
+git diff against the baseline (Category and Product were not regenerated):
+A	.jhipster/Review.json
+M	.yo-rc.json
+A	model.jdl
+A	src/main/java/com/example/shop/domain/Review.java
+A	src/main/java/com/example/shop/repository/ReviewRepository.java
+A	src/main/java/com/example/shop/web/rest/ReviewResource.java
+A	src/main/resources/config/liquibase/changelog/<timestamp>_added_entity_Review.xml
+A	src/main/resources/config/liquibase/changelog/<timestamp>_added_entity_constraints_Review.xml
+A	src/main/resources/config/liquibase/fake-data/review.csv
+M	src/main/resources/config/liquibase/master.xml
+A	src/test/java/com/example/shop/domain/ReviewAsserts.java
+A	src/test/java/com/example/shop/domain/ReviewTest.java
+A	src/test/java/com/example/shop/domain/ReviewTestSamples.java
+A	src/test/java/com/example/shop/web/rest/ReviewResourceIT.java
+Product.java and Category.java unchanged: yes
+
+==== 8. List the files generated for the new entity ====
+$ node <plugin>/scripts/jh.mjs files Review
+.jhipster/Review.json
+src/main/java/com/example/shop/domain/Review.java
+src/main/java/com/example/shop/repository/ReviewRepository.java
+src/main/java/com/example/shop/web/rest/ReviewResource.java
+src/main/resources/config/liquibase/changelog/<timestamp>_added_entity_Review.xml
+src/main/resources/config/liquibase/changelog/<timestamp>_added_entity_constraints_Review.xml
+src/main/resources/config/liquibase/fake-data/review.csv
+src/test/java/com/example/shop/domain/ReviewAsserts.java
+src/test/java/com/example/shop/domain/ReviewTest.java
+src/test/java/com/example/shop/domain/ReviewTestSamples.java
+src/test/java/com/example/shop/web/rest/ReviewResourceIT.java
+[exit 0]
+
+==== 9. Session start now lists the three entities ====
+$ echo '{"cwd":"<demo>"}' | jh.mjs hook session-start
+{
+  "hookSpecificOutput": {
+    "hookEventName": "SessionStart",
+    "additionalContext": "This is a JHipster project: shop (monolith, maven, sql/postgresql, no, jwt), generated with JHipster 9.5.0, at <demo>.\nEntities: Category, Product, Review.\nJHipster skills are installed. For any change to entities, relationships, enums or options, use them rather than editing generated code by hand:\n- the entities skill to add or change entities and relationships (export-jdl, edit, preview, apply only the changed entities);\n- the jdl skill to write or check JDL; the upgrade skill to move to a new JHipster version; the setup skill if the jhipster CLI is missing.\nThe skills' helper command is: node \"<plugin>/scripts/jh.mjs\"\nNever invent a JHipster option: check `jhipster describe --config <name>` or `jhipster <command> --help`. .jhipster/*.json and .yo-rc.json are written by the generator, not by hand.\nThe project's own CLAUDE.md or AGENTS.md takes precedence over these hints."
+  }
+}
+
+Demo folder: <demo>
