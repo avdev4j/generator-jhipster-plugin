@@ -48,7 +48,7 @@ pagination Product with pagination
 service Product with serviceClass
 ```
 
-Full syntax, every field type and validation, relationship forms and options: [references/jdl-reference.md](references/jdl-reference.md). A complete file that validates and generates with JHipster 9.5: [references/example.jdl](references/example.jdl).
+Full syntax, every field type and validation, relationship forms and options: [references/jdl-reference.md](references/jdl-reference.md). A complete file that validates and generates with JHipster 9.5: [references/example.jdl](references/example.jdl). A gateway with microservices: [references/microservices.md](references/microservices.md).
 
 ## Rules that avoid the usual failures
 
@@ -59,7 +59,7 @@ Full syntax, every field type and validation, relationship forms and options: [r
 - An entity declared in a file with an `application` block must be listed by that block's `entities`, or JHipster ignores it. The check warns about this.
 - `paginate` is deprecated: write `pagination`.
 - Config values must be ones JHipster knows. Check with `jhipster describe --config <name>` (for example `jhipster describe --config prodDatabaseType`); never guess.
-- Do not put secrets in JDL. `jhipster export-jdl` writes the app's `jwtSecretKey` into the file: remove that line before sharing or committing an exported model.
+- Do not put secrets in JDL. `jhipster export-jdl` copies the app's `jwtSecretKey` into the file; export with `jh.mjs export` instead, which leaves secrets out.
 
 ## Then
 

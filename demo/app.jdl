@@ -1,0 +1,29 @@
+application {
+  config {
+    baseName shop
+    applicationType monolith
+    packageName com.example.shop
+    authenticationType jwt
+    databaseType sql
+    prodDatabaseType postgresql
+    devDatabaseType h2Disk
+    buildTool maven
+    clientFramework no
+    cacheProvider no
+    enableHibernateCache false
+  }
+  entities *
+}
+
+entity Category {
+  name String required
+}
+
+entity Product {
+  name String required minlength(2)
+  price BigDecimal required min(0)
+}
+
+relationship ManyToOne {
+  Product{category(name)} to Category
+}

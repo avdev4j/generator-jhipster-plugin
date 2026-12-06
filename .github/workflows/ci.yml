@@ -10,16 +10,27 @@ permissions:
 
 jobs:
   test:
-    name: Node ${{ matrix.node }}, JHipster ${{ matrix.jhipster }}
-    runs-on: ubuntu-latest
+    name: ${{ matrix.os }}, Node ${{ matrix.node }}, JHipster ${{ matrix.jhipster }}
+    runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
+        os: [ubuntu-latest]
         node: [22, 24]
         jhipster: ['9.5.0']
+        include:
+          # Hooks and the installer handle Windows paths and shells.
+          - os: windows-latest
+            node: 24
+            jhipster: '9.5.0'
+          # Next major, to catch breaking changes early. It needs Node 24.15 or later.
+          - os: ubuntu-latest
+            node: 24
+            jhipster: '10.0.0-beta.0'
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      # Actions are pinned by commit SHA; the comment gives the tag.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: ${{ matrix.node }}
       - name: Static checks (manifests, skills, links)

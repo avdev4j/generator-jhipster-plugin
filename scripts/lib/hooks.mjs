@@ -12,6 +12,7 @@ import path from 'node:path';
 import { describeProject, findProjectDir, listEntities } from './project.mjs';
 import { findGenerator } from './generator.mjs';
 import { validateJdl } from './jdl.mjs';
+import { findSecrets } from './secrets.mjs';
 
 const pluginRoot = () =>
   process.env.JHIPSTER_AGENT_HOME ?? process.env.CLAUDE_PLUGIN_ROOT ?? process.env.PLUGIN_ROOT ?? path.resolve(import.meta.dirname, '..', '..');
@@ -58,9 +59,13 @@ export function sessionStart(input) {
     .filter(Boolean)
     .join(', ');
   const entities = p.entities.length ? p.entities.join(', ') : 'none yet';
+  const blueprints = (c.blueprints ?? []).map(b => (typeof b === 'string' ? b : b.name)).filter(Boolean);
   const lines = [
     `This is a JHipster project: ${p.baseName ?? 'unnamed'} (${stack || 'config unknown'}), generated with JHipster ${p.jhipsterVersion ?? 'unknown'}, at ${projectDir}.`,
     `Entities: ${entities}.`,
+    ...(blueprints.length
+      ? [`Blueprints: ${blueprints.join(', ')}. They change the generated code and may add or change options: check \`jhipster describe\` and expect file names that differ from a plain JHipster app.`]
+      : []),
     'JHipster skills are installed. For any change to entities, relationships, enums or options, use them rather than editing generated code by hand:',
     '- the entities skill to add or change entities and relationships (export-jdl, edit, preview, apply only the changed entities);',
     '- the jdl skill to write or check JDL; the upgrade skill to move to a new JHipster version; the setup skill if the jhipster CLI is missing.',
@@ -73,17 +78,33 @@ export function sessionStart(input) {
 
 const ENTITY_FILE = /(^|[\\/])\.jhipster[\\/][^\\/]+\.json$/;
 
+/**
+ * Whether a .yo-rc.json is the generator's to write. A new one is not: seeding the config of a new
+ * application or deployment folder is how JHipster runs without prompts. Nor is the config of a
+ * deployment folder (docker-compose, kubernetes), which holds only the deployment answers.
+ */
+function generatorOwned(file) {
+  let config;
+  try {
+    config = JSON.parse(fs.readFileSync(file, 'utf8'))['generator-jhipster'];
+  } catch (error) {
+    return error.code !== 'ENOENT';
+  }
+  return !(config?.deploymentType && !config.baseName && !config.applicationType);
+}
+
 /** PreToolUse on file writes: refuse hand edits of the generator's own config files. */
 export function guardEdit(input) {
   if (process.env.JHIPSTER_AGENT_ALLOW_CONFIG_EDITS === '1') return undefined;
   const files = inputFiles(input);
-  const yoRc = files.find(f => path.basename(f) === '.yo-rc.json');
+  const cwd = inputCwd(input);
+  const yoRc = files.find(f => path.basename(f) === '.yo-rc.json' && generatorOwned(path.resolve(cwd, f)));
   const entityFile = files.find(f => ENTITY_FILE.test(f));
   if (!yoRc && !entityFile) return undefined;
   const escape = 'If a hand edit is really needed, ask the user to set JHIPSTER_AGENT_ALLOW_CONFIG_EDITS=1.';
   const deny = yoRc
     ? `.yo-rc.json is written by the JHipster generator. Change an option with \`jhipster --<option> <value> --force\` (check the name with \`jhipster describe --config <name>\`), or with a JDL application block. ${escape}`
-    : `.jhipster/*.json files are written by the JHipster generator from JDL. Change the model in JDL instead: \`jhipster export-jdl model.jdl\`, edit model.jdl, then \`${helperCommand()} apply model.jdl\` (see the entities skill). ${escape}`;
+    : `.jhipster/*.json files are written by the JHipster generator from JDL. Change the model in JDL instead: \`${helperCommand()} export model.jdl\`, edit model.jdl, then \`${helperCommand()} apply model.jdl\` (see the entities skill). ${escape}`;
   return { deny };
 }
 
@@ -118,13 +139,20 @@ export async function validateJdlFile(input) {
     const projectDir = findProjectDir(path.dirname(full));
     const generator = findGenerator(projectDir ?? path.dirname(full));
     if (!generator) continue;
-    const result = await validateJdl(fs.readFileSync(full, 'utf8'), { projectDir, generator });
+    const content = fs.readFileSync(full, 'utf8');
+    const result = await validateJdl(content, { projectDir, generator });
+    const secrets = findSecrets(content);
+    if (secrets.length) {
+      result.warnings.push(
+        `It contains secrets (${secrets.join(', ')}): remove those lines before sharing or committing it. \`${helperCommand()} export\` writes the model without them.`,
+      );
+    }
     const warnings = result.warnings.length ? `\nWarnings:\n${result.warnings.join('\n')}` : '';
     if (result.ok === false) {
       failed = true;
       reports.push(`JDL check failed for ${file} (generator-jhipster ${generator.version}):\n${result.errors.join('\n')}${warnings}`);
     } else if (warnings) {
-      reports.push(`JDL check passed for ${file} with warnings:${warnings}`);
+      reports.push(`JDL check passed for ${file} with warnings:\n${result.warnings.join('\n')}`);
     }
   }
   if (!reports.length) return undefined;

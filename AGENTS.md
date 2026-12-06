@@ -33,4 +33,4 @@ claude --plugin-dir .   # try the plugin locally
 
 Run `npm run check` and `npm test` before considering a change done. CI runs both on Node 22 and 24 with JHipster 9.5.0.
 
-When changing a skill, try it in a real session on a generated app (the script is in [docs/TESTING.md](docs/TESTING.md)), and keep the version in `package.json` and every `*-plugin/plugin.json` in step (`npm run check` enforces it).
+When changing a skill, try it in a real session on a generated app (the script is in [docs/TESTING.md](docs/TESTING.md)), and keep the version in `package.json` and every `*-plugin/plugin.json` in step (`npm run check` enforces it). Releases are tags; see [docs/RELEASING.md](docs/RELEASING.md).

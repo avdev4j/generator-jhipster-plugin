@@ -6,6 +6,8 @@
 //   jh.mjs validate <file.jdl> [--json]      check JDL with the generator's own parser, in-process
 //   jh.mjs apply <file.jdl> [--dry-run] [--json]
 //                                            apply entity JDL, regenerating only changed entities
+//   jh.mjs export [file.jdl] [--keep-secrets] export the model to JDL (default model.jdl), no secrets
+//   jh.mjs files <Entity> [--json]           list the files generated for an entity
 //   jh.mjs hook <session-start|guard-edit|guard-bash|validate-jdl> [--format claude|cursor]
 //                                            hook entry point (reads the hook input on stdin)
 import fs from 'node:fs';
@@ -14,6 +16,8 @@ import { describeProject, findProjectDir } from './lib/project.mjs';
 import { findGenerator } from './lib/generator.mjs';
 import { validateJdl } from './lib/jdl.mjs';
 import { applyJdl } from './lib/apply.mjs';
+import { exportJdl } from './lib/secrets.mjs';
+import { entityFiles } from './lib/entity-files.mjs';
 import { HOOKS, formatOutput } from './lib/hooks.mjs';
 
 const MIN_NODE = 22;
@@ -31,10 +35,14 @@ async function main(argv) {
       return validate(args[0], json);
     case 'apply':
       return apply(args[0], { dryRun: flags.has('--dry-run'), json });
+    case 'export':
+      return exportModel(args[0] ?? 'model.jdl', { keepSecrets: flags.has('--keep-secrets'), json });
+    case 'files':
+      return files(args[0], json);
     case 'hook':
       return hook(args[0], rest.find(a => a.startsWith('--format='))?.slice(9) ?? (rest.includes('--format') ? rest[rest.indexOf('--format') + 1] : 'claude'));
     default:
-      process.stdout.write(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 10).map(l => l.replace(/^\/\/ ?/, '')).join('\n') + '\n');
+      process.stdout.write(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 12).map(l => l.replace(/^\/\/ ?/, '')).join('\n') + '\n');
       return cmd ? 2 : 0;
   }
 }
@@ -131,6 +139,43 @@ function apply(file, { dryRun, json }) {
   if (result.errorOutput) lines.push('--- generator output (last lines) ---', result.errorOutput);
   process.stdout.write(lines.join('\n') + '\n');
   return result.ok ? 0 : 1;
+}
+
+function exportModel(file, { keepSecrets, json }) {
+  const target = path.resolve(file);
+  const projectDir = findProjectDir(path.dirname(target));
+  if (!projectDir) {
+    process.stderr.write(`No .yo-rc.json above ${target}: not inside a JHipster project.\n`);
+    return 1;
+  }
+  const generator = findGenerator(projectDir);
+  if (!generator) {
+    process.stderr.write('generator-jhipster was not found. Run the setup skill.\n');
+    return 1;
+  }
+  const result = exportJdl({ projectDir, generator, target, keepSecrets });
+  if (json) print(result);
+  else if (!result.ok) process.stdout.write(`FAILED: jhipster export-jdl\n${result.errorOutput}\n`);
+  else {
+    const lines = [`Exported the model to ${path.relative(process.cwd(), target) || target}.`];
+    if (result.removed.length) lines.push(`Removed secrets: ${result.removed.join(', ')}. The file is safe to share and commit.`);
+    if (result.kept.length) lines.push(`WARNING: the file contains secrets (${result.kept.join(', ')}). Do not commit or share it.`);
+    process.stdout.write(lines.join('\n') + '\n');
+  }
+  return result.ok ? 0 : 1;
+}
+
+function files(entity, json) {
+  if (!entity) return usage('files <Entity>');
+  const projectDir = findProjectDir(process.cwd());
+  if (!projectDir) {
+    process.stderr.write('Not inside a JHipster project.\n');
+    return 1;
+  }
+  const list = entityFiles(projectDir, entity);
+  if (json) print({ projectDir, entity, files: list });
+  else process.stdout.write(list.length ? `${list.join('\n')}\n` : `No generated files found for ${entity}.\n`);
+  return list.length ? 0 : 1;
 }
 
 async function hook(name, format) {

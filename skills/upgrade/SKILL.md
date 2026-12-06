@@ -36,7 +36,30 @@ jhipster --version
 
 Check that the installed generator runs on the user's Node (`node --version`; JHipster 9 needs Node 22.18 or later).
 
-## 3. Upgrade on a branch
+## 3. Preview in a separate worktree (optional)
+
+When the user wants to see the size of the upgrade before touching their checkout, run it in a git worktree: a second working folder on its own branch, sharing the same repository.
+
+```bash
+git worktree add ../<app>-upgrade-preview -b upgrade-preview
+cd ../<app>-upgrade-preview
+base=$(git rev-parse HEAD)
+jhipster upgrade
+git diff --stat "$base"
+git diff --name-only --diff-filter=U
+```
+
+Report the number of files changed and the conflicts. The user's own folder is untouched while this runs. Then either keep that branch and carry on with steps 5 and 6 there, or throw it away:
+
+```bash
+cd -
+git worktree remove --force ../<app>-upgrade-preview
+git branch -D upgrade-preview
+```
+
+The `jhipster_upgrade` branch stays in the repository either way; the next upgrade builds on it, so don't delete it.
+
+## 4. Upgrade on a branch
 
 ```bash
 git switch -c upgrade-jhipster-<version>
@@ -45,7 +68,7 @@ jhipster upgrade
 
 Do not pass `--skip-git`: the upgrade is built on git. It ends with `upgraded successfully`, then lists conflicted files if there are any. It deletes `node_modules` and `package-lock.json` so that the next install is clean.
 
-## 4. Resolve conflicts
+## 5. Resolve conflicts
 
 ```bash
 git diff --name-only --diff-filter=U
@@ -59,7 +82,7 @@ For each file:
 
 Never resolve by keeping only one side of a file with custom code without telling the user. When all are resolved, `git add` them and commit.
 
-## 5. Verify
+## 6. Verify
 
 Run the install and the tests, and report failures rather than hiding them:
 
