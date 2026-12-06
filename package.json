@@ -1,6 +1,6 @@
 {
   "name": "generator-jhipster-plugin",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Agent plugin for JHipster: skills, hooks and a small helper CLI around the jhipster generator.",
   "license": "Apache-2.0",
