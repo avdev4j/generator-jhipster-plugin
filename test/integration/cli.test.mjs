@@ -119,6 +119,44 @@ test('apply regenerates only the changed entities, then nothing on a second run'
   assert.deepEqual(second.changedEntities, []);
 });
 
+test('apply stops a stale JDL that drops a field, and --dry-run lists the removal', { skip }, () => {
+  // The project now has Product.sku and Tag (previous test); APP has neither.
+  const product = read('.jhipster/Product.json');
+  write('stale.jdl', APP);
+  const preview = JSON.parse(jh('apply', 'stale.jdl', '--dry-run', '--json').stdout);
+  assert.equal(preview.ok, true);
+  assert.deepEqual(preview.removed, ['Product.sku (field)']);
+  assert.ok(preview.modelSummary.includes('Product: - field sku'), preview.modelSummary.join('\n'));
+  assert.match(preview.notes.join('\n'), /--allow-removals/);
+
+  const res = jh('apply', 'stale.jdl');
+  assert.equal(res.status, 1);
+  assert.match(res.stdout, /STOPPED before removing fields or relationships/);
+  assert.match(res.stdout, /Product: - field sku/);
+  assert.equal(read('.jhipster/Product.json'), product, 'nothing written');
+  assert.ok(!fs.readdirSync(dir).some(f => f.startsWith('.jhipster-agent-')), 'temporary JDL removed');
+});
+
+test('remove deletes an entity, edits shared files and lists what is left', { skip }, () => {
+  const refused = JSON.parse(jh('remove', 'Category', '--json').stdout);
+  assert.equal(refused.ok, false);
+  assert.deepEqual(refused.referencedBy, ['Product.category']);
+
+  const preview = JSON.parse(jh('remove', 'Tag', '--dry-run', '--json').stdout);
+  assert.equal(preview.ok, true);
+  assert.ok(preview.deleted.includes('src/main/java/com/example/shop/domain/Tag.java'));
+  assert.ok(fs.existsSync(path.join(dir, 'src/main/java/com/example/shop/domain/Tag.java')), 'preview deletes nothing');
+
+  const out = JSON.parse(jh('remove', 'Tag', '--json').stdout);
+  assert.equal(out.ok, true);
+  for (const f of out.deleted) assert.ok(!fs.existsSync(path.join(dir, f)), f);
+  assert.ok(!JSON.parse(read('.yo-rc.json'))['generator-jhipster'].entities.includes('Tag'));
+  assert.doesNotMatch(read('src/main/resources/config/liquibase/master.xml'), /_Tag\.xml/);
+  assert.doesNotMatch(read('src/main/java/com/example/shop/config/CacheConfiguration.java'), /domain\.Tag\.class/);
+  assert.ok(out.remaining.some(l => l.file.endsWith('entity.routes.ts')), JSON.stringify(out.remaining));
+  assert.ok(out.remaining.every(l => !l.file.includes('/tag/')));
+});
+
 test('the validate-jdl hook blocks an invalid file', { skip }, () => {
   write('broken.jdl', 'entity Broken { name String\n');
   const res = spawnSync(process.execPath, [JH, 'hook', 'validate-jdl'], {

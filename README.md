@@ -62,10 +62,12 @@ Skills and hooks call `scripts/jh.mjs`. You can run it too:
 ```bash
 node scripts/jh.mjs context                       # environment and project summary
 node scripts/jh.mjs validate model.jdl            # check JDL in under a second
-node scripts/jh.mjs apply model.jdl --dry-run     # list the files a model change would touch
-node scripts/jh.mjs apply model.jdl               # apply it, regenerating only changed entities
+node scripts/jh.mjs apply model.jdl --dry-run     # list the model changes and the files they touch
+node scripts/jh.mjs apply model.jdl               # apply it, regenerating only changed entities;
+                                                  # stops before removing fields (--allow-removals)
 node scripts/jh.mjs export model.jdl              # export the model to JDL, without secrets
 node scripts/jh.mjs files Product                 # list the files generated for an entity
+node scripts/jh.mjs remove Tag --dry-run          # what removing an entity deletes and edits
 ```
 
 Add `--json` for machine-readable output.

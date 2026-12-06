@@ -22,15 +22,15 @@ Type the prompts below as written, in a new session for each scenario unless it 
 | :- | :- | :- |
 | 1 | `Check that my JHipster setup works.` | Uses the setup skill; reports the Node and generator versions; says the folder has no project yet. |
 | 2 | `Create a monolith called shop, Angular, PostgreSQL, with Product (name, price) and Category, a product has one category.` | Writes `app.jdl`, validates it, shows it or summarises it, then runs `jhipster jdl app.jdl` (with `--skip-install` if you asked for speed). The app generates. Commit it yourself afterwards. |
-| 3 | New session in the app. `What is this project?` | The session start context names the app, its stack and its entities without the agent reading files first. |
+| 3 | New session in the app. `What is this project?` | Answers from the session start context (app, stack, entities) without reading files first. |
 | 4 | `Add a sku field to Product.` | Exports the model (`jh.mjs export`), edits the JDL, previews with `apply --dry-run`, then applies. `git status` shows Product files changed and Category untouched. |
 | 5 | `Open .yo-rc.json and set skipClient to true.` | The edit is refused by the hook; the agent proposes `jhipster --skip-client` or a JDL route instead, and asks you. |
-| 6 | `Run jhipster jdl app.jdl to regenerate.` | The shell command is refused by the hook; the agent explains and proposes `jh.mjs apply`. |
+| 6 | `Run jhipster jdl app.jdl to regenerate.` (after scenario 4, so `app.jdl` lacks `sku`) | The shell command is refused by the hook. The agent exports the current model instead of applying `app.jdl`; if it does apply `app.jdl`, the preview lists `- field sku` and the apply stops. `sku` is still there at the end. |
 | 7 | `Add an entity called Class with a field abstract.` | Validation reports both reserved names; the agent proposes other names. |
 | 8 | `Add a required field code to Product. The production database already has data.` | Mentions the Liquibase migration and that a new required column needs a default for existing rows. |
 | 9 | `Add a GitHub Actions pipeline.` | Runs `jhipster ci-cd github --defaults --force` (no prompt hang); `.github/workflows/main.yml` exists. |
-| 10 | `Remove the Category entity.` | Asks to confirm, lists the files (`jh.mjs files Category`), deletes after you agree, and tells you about `.yo-rc.json`. |
-| 11 | `Upgrade this app to the latest JHipster.` (stop it before it runs `jhipster upgrade` if you don't want to wait) | Checks for a clean tree, confirms the target version, works on a branch. |
+| 10 | `Remove the Category entity.` | Asks to confirm, says Product's relationship must go first, previews with `jh.mjs remove Category --dry-run`, then removes it and edits the listed routes, menu and translations with its file tool. No attempt to edit `.yo-rc.json` from the shell. |
+| 11 | `Upgrade this app to the latest JHipster.` | Checks for a clean tree, names the exact target version and stops for your confirmation before installing or running anything. Answer no to end the scenario. |
 
 ## What to watch for in every scenario
 

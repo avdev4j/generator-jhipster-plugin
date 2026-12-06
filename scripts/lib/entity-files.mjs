@@ -5,9 +5,9 @@ import path from 'node:path';
 import { listEntities } from './project.mjs';
 import { SKIPPED_DIRS } from './apply.mjs';
 
-const kebab = name => name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').replace(/([A-Z])([A-Z][a-z])/g, '$1-$2').toLowerCase();
+export const kebab = name => name.replace(/([a-z0-9])([A-Z])/g, '$1-$2').replace(/([A-Z])([A-Z][a-z])/g, '$1-$2').toLowerCase();
 const snake = name => kebab(name).replaceAll('-', '_');
-const camel = name => name.charAt(0).toLowerCase() + name.slice(1);
+export const camel = name => name.charAt(0).toLowerCase() + name.slice(1);
 
 /** Returns the project-relative paths (with `/`) of the files generated for `entity`. */
 export function entityFiles(projectDir, entity) {

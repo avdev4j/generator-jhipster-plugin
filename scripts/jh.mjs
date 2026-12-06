@@ -4,10 +4,12 @@
 //
 //   jh.mjs context [dir] [--json]            project + generator summary (no generator run)
 //   jh.mjs validate <file.jdl> [--json]      check JDL with the generator's own parser, in-process
-//   jh.mjs apply <file.jdl> [--dry-run] [--json]
+//   jh.mjs apply <file.jdl> [--dry-run] [--allow-removals] [--json]
 //                                            apply entity JDL, regenerating only changed entities
 //   jh.mjs export [file.jdl] [--keep-secrets] export the model to JDL (default model.jdl), no secrets
 //   jh.mjs files <Entity> [--json]           list the files generated for an entity
+//   jh.mjs remove <Entity> [--dry-run] [--json]
+//                                            delete an entity's files and its shared references
 //   jh.mjs hook <session-start|guard-edit|guard-bash|validate-jdl> [--format claude|cursor]
 //                                            hook entry point (reads the hook input on stdin)
 import fs from 'node:fs';
@@ -18,6 +20,7 @@ import { validateJdl } from './lib/jdl.mjs';
 import { applyJdl } from './lib/apply.mjs';
 import { exportJdl } from './lib/secrets.mjs';
 import { entityFiles } from './lib/entity-files.mjs';
+import { removeEntity } from './lib/remove.mjs';
 import { HOOKS, formatOutput } from './lib/hooks.mjs';
 
 const MIN_NODE = 22;
@@ -34,15 +37,17 @@ async function main(argv) {
     case 'validate':
       return validate(args[0], json);
     case 'apply':
-      return apply(args[0], { dryRun: flags.has('--dry-run'), json });
+      return apply(args[0], { dryRun: flags.has('--dry-run'), allowRemovals: flags.has('--allow-removals'), json });
     case 'export':
       return exportModel(args[0] ?? 'model.jdl', { keepSecrets: flags.has('--keep-secrets'), json });
     case 'files':
       return files(args[0], json);
+    case 'remove':
+      return remove(args[0], { dryRun: flags.has('--dry-run'), json });
     case 'hook':
       return hook(args[0], rest.find(a => a.startsWith('--format='))?.slice(9) ?? (rest.includes('--format') ? rest[rest.indexOf('--format') + 1] : 'claude'));
     default:
-      process.stdout.write(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 12).map(l => l.replace(/^\/\/ ?/, '')).join('\n') + '\n');
+      process.stdout.write(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 14).map(l => l.replace(/^\/\/ ?/, '')).join('\n') + '\n');
       return cmd ? 2 : 0;
   }
 }
@@ -99,8 +104,8 @@ async function validate(file, json) {
   return result.ok ? 0 : 1;
 }
 
-function apply(file, { dryRun, json }) {
-  if (!file) return usage('apply <file.jdl> [--dry-run]');
+function apply(file, { dryRun, allowRemovals, json }) {
+  if (!file) return usage('apply <file.jdl> [--dry-run] [--allow-removals]');
   const full = path.resolve(file);
   const projectDir = findProjectDir(path.dirname(full));
   if (!projectDir) {
@@ -112,7 +117,7 @@ function apply(file, { dryRun, json }) {
     process.stderr.write('generator-jhipster was not found. Run the jhipster:setup skill.\n');
     return 1;
   }
-  const result = applyJdl({ projectDir, generator, content: fs.readFileSync(full, 'utf8'), dryRun });
+  const result = applyJdl({ projectDir, generator, content: fs.readFileSync(full, 'utf8'), dryRun, allowRemovals });
   if (json) {
     print({ projectDir, generator: generator.version, ...result });
     return result.ok ? 0 : 1;
@@ -121,8 +126,11 @@ function apply(file, { dryRun, json }) {
   lines.push(
     result.ok
       ? `${dryRun ? 'Preview (nothing was written)' : 'Applied'}: ${result.changedEntities.length ? `entities ${result.changedEntities.join(', ')}` : 'no entity changed'}.`
-      : `FAILED${dryRun ? ' (preview, nothing was written)' : ''}.`,
+      : result.removed.length && !result.errorOutput
+        ? 'STOPPED before removing fields or relationships. Nothing was written.'
+        : `FAILED${dryRun ? ' (preview, nothing was written)' : ''}.`,
   );
+  if (result.modelSummary.length) lines.push('model changes:', ...result.modelSummary.map(l => `  ${l}`));
   for (const n of result.notes) lines.push(`note: ${n}`);
   lines.push(`ran: ${result.commands.join(' && ')}`);
   if (result.changes) {
@@ -176,6 +184,34 @@ function files(entity, json) {
   if (json) print({ projectDir, entity, files: list });
   else process.stdout.write(list.length ? `${list.join('\n')}\n` : `No generated files found for ${entity}.\n`);
   return list.length ? 0 : 1;
+}
+
+function remove(entity, { dryRun, json }) {
+  if (!entity) return usage('remove <Entity> [--dry-run]');
+  const projectDir = findProjectDir(process.cwd());
+  if (!projectDir) {
+    process.stderr.write('Not inside a JHipster project.\n');
+    return 1;
+  }
+  const result = removeEntity(projectDir, entity, { dryRun });
+  if (json) {
+    print({ projectDir, ...result });
+    return result.ok ? 0 : 1;
+  }
+  if (!result.ok) {
+    process.stdout.write(`NOT REMOVED: ${result.error}\n`);
+    return 1;
+  }
+  const verb = dryRun ? 'Would delete' : 'Deleted';
+  const lines = [`${verb} ${result.deleted.length} file(s) of ${entity}${dryRun ? ' (preview, nothing was changed)' : ''}:`, ...result.deleted.map(f => `  - ${f}`)];
+  if (result.edited.length) lines.push(`${dryRun ? 'Would edit' : 'Edited'}:`, ...result.edited.map(e => `  ~ ${e.file} (${e.removedLines} line(s) removed)`));
+  if (result.remaining.length) {
+    lines.push(`Still mentioning ${entity}${dryRun ? ' (after the changes above)' : ''}: edit these by hand, removing the whole route, menu entry or translation they belong to:`);
+    lines.push(...result.remaining.map(l => `  ${l.file}:${l.line}: ${l.text}`));
+  }
+  lines.push('Then compile and run the tests. A database that already has the table needs a Liquibase changeset to drop it.');
+  process.stdout.write(lines.join('\n') + '\n');
+  return 0;
 }
 
 async function hook(name, format) {

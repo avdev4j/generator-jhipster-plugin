@@ -25,7 +25,7 @@ jhipster ci-cd github --defaults --force
 A monolith already has `src/main/docker/app.yml` and the service files (`postgresql.yml` and so on): `docker compose -f src/main/docker/app.yml up -d` after building the image is often all a single app needs. Use the generator for several apps, a gateway with microservices, or monitoring.
 
 1. Create a deployment folder next to the applications, for example `docker-compose/` beside `gateway/` and `store/`.
-2. Write its `.yo-rc.json` with the answers. With a `.yo-rc.json` present the generator asks nothing:
+2. Write its `.yo-rc.json` with the answers, using your file edit tool (the plugin refuses shell writes to any `.yo-rc.json`). With a `.yo-rc.json` present the generator asks nothing:
 
    ```json
    {
