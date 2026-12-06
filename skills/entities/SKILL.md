@@ -69,6 +69,7 @@ git diff --stat
 - With `incrementalChangelog` off (the default), JHipster rewrites the entity's initial changelog instead of adding a migration. On a database that already has data, the user needs a new Liquibase changeset: say so.
 - Delete `model.jdl` or keep it, as the user prefers. The export has no secrets; a hook warns if a `.jdl` file gets one.
 - Suggest compiling and running the entity's tests: `./mvnw test -Dtest='<Entity>*'` or the Gradle equivalent.
+- Before a database with data runs the migration, read the new changesets: a new required column, a removed field or a rename can fail or lose data. See [references/migrations.md](references/migrations.md).
 
 ## Removing an entity
 

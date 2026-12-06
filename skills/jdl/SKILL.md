@@ -48,7 +48,7 @@ pagination Product with pagination
 service Product with serviceClass
 ```
 
-Full syntax, every field type and validation, relationship forms and options: [references/jdl-reference.md](references/jdl-reference.md). A complete file that validates and generates with JHipster 9.5: [references/example.jdl](references/example.jdl).
+Full syntax, every field type and validation, relationship forms and options: [references/jdl-reference.md](references/jdl-reference.md). A complete file that validates and generates with JHipster 9.5: [references/example.jdl](references/example.jdl). A gateway with microservices: [references/microservices.md](references/microservices.md).
 
 ## Rules that avoid the usual failures
 

@@ -78,11 +78,27 @@ export function sessionStart(input) {
 
 const ENTITY_FILE = /(^|[\\/])\.jhipster[\\/][^\\/]+\.json$/;
 
+/**
+ * Whether a .yo-rc.json is the generator's to write. A new one is not: seeding the config of a new
+ * application or deployment folder is how JHipster runs without prompts. Nor is the config of a
+ * deployment folder (docker-compose, kubernetes), which holds only the deployment answers.
+ */
+function generatorOwned(file) {
+  let config;
+  try {
+    config = JSON.parse(fs.readFileSync(file, 'utf8'))['generator-jhipster'];
+  } catch (error) {
+    return error.code !== 'ENOENT';
+  }
+  return !(config?.deploymentType && !config.baseName && !config.applicationType);
+}
+
 /** PreToolUse on file writes: refuse hand edits of the generator's own config files. */
 export function guardEdit(input) {
   if (process.env.JHIPSTER_AGENT_ALLOW_CONFIG_EDITS === '1') return undefined;
   const files = inputFiles(input);
-  const yoRc = files.find(f => path.basename(f) === '.yo-rc.json');
+  const cwd = inputCwd(input);
+  const yoRc = files.find(f => path.basename(f) === '.yo-rc.json' && generatorOwned(path.resolve(cwd, f)));
   const entityFile = files.find(f => ENTITY_FILE.test(f));
   if (!yoRc && !entityFile) return undefined;
   const escape = 'If a hand edit is really needed, ask the user to set JHIPSTER_AGENT_ALLOW_CONFIG_EDITS=1.';
