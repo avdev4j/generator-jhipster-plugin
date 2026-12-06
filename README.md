@@ -4,7 +4,7 @@ Skills and hooks that teach a coding agent to drive the [JHipster](https://www.j
 
 The plugin uses your own `jhipster` CLI from the agent's shell. It adds no server and no dependency.
 
-> Status: early (0.2.0). Tested with generator-jhipster 9.5.0 on Node 22 and 24.
+> Status: early (0.2.0). Tested with generator-jhipster 9.5.0 on Node 22 and 24 (Linux and Windows), and with 10.0.0-beta.0 on Node 24.
 
 ## What it does
 
