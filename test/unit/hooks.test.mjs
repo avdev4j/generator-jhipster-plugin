@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { guardBash, guardEdit, sessionStart } from '../../scripts/lib/hooks.mjs';
+import { formatOutput, guardBash, guardEdit, inputCommand, inputFiles, sessionStart } from '../../scripts/lib/hooks.mjs';
 
 let project;
 let empty;
@@ -23,23 +23,39 @@ after(() => {
   fs.rmSync(empty, { recursive: true, force: true });
 });
 
-const decision = out => out?.hookSpecificOutput?.permissionDecision;
-
 test('sessionStart describes a JHipster project, from a subfolder too', () => {
-  const out = sessionStart({ cwd: path.join(project, 'src') });
-  const ctx = out.hookSpecificOutput.additionalContext;
-  assert.match(ctx, /JHipster project: shop \(monolith, maven\)/);
-  assert.match(ctx, /Entities: Product\./);
-  assert.match(ctx, /jhipster:entities/);
+  const { context } = sessionStart({ cwd: path.join(project, 'src') });
+  assert.match(context, /JHipster project: shop \(monolith, maven\)/);
+  assert.match(context, /Entities: Product\./);
+  assert.match(context, /the entities skill/);
+  assert.match(context, /helper command is: node ".*jh\.mjs"/);
+});
+
+test('sessionStart reads the workspace root when there is no cwd', () => {
+  assert.ok(sessionStart({ workspace_roots: [project] }).context);
 });
 
 test('sessionStart says nothing outside a JHipster project', () => {
   assert.equal(sessionStart({ cwd: empty }), undefined);
 });
 
+test('inputFiles reads file_path and apply_patch headers', () => {
+  assert.deepEqual(inputFiles({ tool_input: { file_path: '/p/a.jdl' } }), ['/p/a.jdl']);
+  const patch = '*** Begin Patch\n*** Update File: .jhipster/Product.json\n@@\n-a\n+b\n*** Add File: model.jdl\n+entity A\n*** End Patch\n';
+  assert.deepEqual(inputFiles({ tool_name: 'apply_patch', tool_input: { command: patch } }), ['.jhipster/Product.json', 'model.jdl']);
+});
+
+test('inputCommand reads Bash, Shell and beforeShellExecution inputs, not patches', () => {
+  assert.equal(inputCommand({ tool_name: 'Bash', tool_input: { command: 'ls' } }), 'ls');
+  assert.equal(inputCommand({ tool_name: 'Shell', tool_input: { command: 'ls' } }), 'ls');
+  assert.equal(inputCommand({ command: 'ls', cwd: '/x' }), 'ls');
+  assert.equal(inputCommand({ tool_name: 'apply_patch', tool_input: { command: '*** Begin Patch' } }), undefined);
+});
+
 test('guardEdit denies .jhipster/*.json and .yo-rc.json, allows the rest', () => {
-  assert.equal(decision(guardEdit({ tool_input: { file_path: path.join(project, '.jhipster', 'Product.json') } })), 'deny');
-  assert.equal(decision(guardEdit({ tool_input: { file_path: path.join(project, '.yo-rc.json') } })), 'deny');
+  assert.ok(guardEdit({ tool_input: { file_path: path.join(project, '.jhipster', 'Product.json') } }).deny);
+  assert.ok(guardEdit({ tool_input: { file_path: path.join(project, '.yo-rc.json') } }).deny);
+  assert.ok(guardEdit({ tool_name: 'apply_patch', tool_input: { command: '*** Update File: .yo-rc.json\n' } }).deny);
   assert.equal(guardEdit({ tool_input: { file_path: path.join(project, 'src', 'Product.java') } }), undefined);
   assert.equal(guardEdit({ tool_input: { file_path: path.join(project, 'model.jdl') } }), undefined);
 });
@@ -55,8 +71,9 @@ test('guardEdit can be turned off by the user', () => {
 
 test('guardBash denies a full jhipster jdl run on a project with entities', () => {
   for (const command of ['jhipster jdl model.jdl', 'cd x && jhipster import-jdl model.jdl --force', 'npx -y generator-jhipster jdl m.jdl']) {
-    assert.equal(decision(guardBash({ cwd: project, tool_input: { command } })), 'deny', command);
+    assert.ok(guardBash({ cwd: project, tool_input: { command } })?.deny, command);
   }
+  assert.ok(guardBash({ cwd: project, command: 'jhipster jdl model.jdl' })?.deny, 'beforeShellExecution input');
 });
 
 test('guardBash allows --json-only, an explicit full run, other commands, and new projects', () => {
@@ -64,4 +81,25 @@ test('guardBash allows --json-only, an explicit full run, other commands, and ne
   assert.equal(guardBash({ cwd: project, tool_input: { command: 'JHIPSTER_AGENT_FULL=1 jhipster jdl model.jdl' } }), undefined);
   assert.equal(guardBash({ cwd: project, tool_input: { command: 'jhipster export-jdl model.jdl' } }), undefined);
   assert.equal(guardBash({ cwd: empty, tool_input: { command: 'jhipster jdl app.jdl' } }), undefined);
+});
+
+test('formatOutput writes the Claude Code schema by default', () => {
+  assert.deepEqual(formatOutput({ deny: 'no' }, { event: 'PreToolUse' }), {
+    hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: 'no' },
+  });
+  assert.deepEqual(formatOutput({ block: 'bad' }, { event: 'PostToolUse' }), { decision: 'block', reason: 'bad' });
+  assert.deepEqual(formatOutput({ context: 'hi' }, { event: 'SessionStart' }), {
+    hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: 'hi' },
+  });
+  assert.equal(formatOutput(undefined, { event: 'SessionStart' }), undefined);
+});
+
+test('formatOutput writes the Cursor schema', () => {
+  assert.deepEqual(formatOutput({ deny: 'no\nmore' }, { event: 'PreToolUse', format: 'cursor' }), {
+    permission: 'deny',
+    agent_message: 'no\nmore',
+    user_message: 'no',
+  });
+  assert.deepEqual(formatOutput({ block: 'bad' }, { event: 'PostToolUse', format: 'cursor' }), { additional_context: 'bad' });
+  assert.deepEqual(formatOutput({ context: 'hi' }, { event: 'SessionStart', format: 'cursor' }), { additional_context: 'hi' });
 });

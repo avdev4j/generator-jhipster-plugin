@@ -6,7 +6,7 @@
 //   jh.mjs validate <file.jdl> [--json]      check JDL with the generator's own parser, in-process
 //   jh.mjs apply <file.jdl> [--dry-run] [--json]
 //                                            apply entity JDL, regenerating only changed entities
-//   jh.mjs hook <session-start|guard-edit|guard-bash|validate-jdl>
+//   jh.mjs hook <session-start|guard-edit|guard-bash|validate-jdl> [--format claude|cursor]
 //                                            hook entry point (reads the hook input on stdin)
 import fs from 'node:fs';
 import path from 'node:path';
@@ -14,14 +14,14 @@ import { describeProject, findProjectDir } from './lib/project.mjs';
 import { findGenerator } from './lib/generator.mjs';
 import { validateJdl } from './lib/jdl.mjs';
 import { applyJdl } from './lib/apply.mjs';
-import { guardBash, guardEdit, sessionStart, validateJdlFile } from './lib/hooks.mjs';
+import { HOOKS, formatOutput } from './lib/hooks.mjs';
 
 const MIN_NODE = 22;
 
 async function main(argv) {
   const [cmd, ...rest] = argv;
   const flags = new Set(rest.filter(a => a.startsWith('--')));
-  const args = rest.filter(a => !a.startsWith('--'));
+  const args = rest.filter((a, i) => !a.startsWith('--') && rest[i - 1] !== '--format');
   const json = flags.has('--json');
 
   switch (cmd) {
@@ -32,9 +32,9 @@ async function main(argv) {
     case 'apply':
       return apply(args[0], { dryRun: flags.has('--dry-run'), json });
     case 'hook':
-      return hook(args[0]);
+      return hook(args[0], rest.find(a => a.startsWith('--format='))?.slice(9) ?? (rest.includes('--format') ? rest[rest.indexOf('--format') + 1] : 'claude'));
     default:
-      process.stdout.write(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 11).map(l => l.replace(/^\/\/ ?/, '')).join('\n') + '\n');
+      process.stdout.write(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 10).map(l => l.replace(/^\/\/ ?/, '')).join('\n') + '\n');
       return cmd ? 2 : 0;
   }
 }
@@ -133,10 +133,9 @@ function apply(file, { dryRun, json }) {
   return result.ok ? 0 : 1;
 }
 
-async function hook(name) {
-  const handlers = { 'session-start': sessionStart, 'guard-edit': guardEdit, 'guard-bash': guardBash, 'validate-jdl': validateJdlFile };
-  const handler = handlers[name];
-  if (!handler) return usage('hook <session-start|guard-edit|guard-bash|validate-jdl>');
+async function hook(name, format) {
+  const spec = HOOKS[name];
+  if (!spec) return usage('hook <session-start|guard-edit|guard-bash|validate-jdl> [--format claude|cursor]');
   let input = {};
   try {
     input = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
@@ -144,7 +143,7 @@ async function hook(name) {
     // No or bad input: act on the current directory.
   }
   try {
-    const out = await handler(input);
+    const out = formatOutput(await spec.handler(input), { event: spec.event, format });
     if (out) print(out);
   } catch (error) {
     // A hook must never break the session; report on stderr, which only shows in debug mode.

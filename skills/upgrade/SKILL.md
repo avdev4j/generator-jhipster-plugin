@@ -5,6 +5,8 @@ description: Upgrade an existing JHipster application to a newer JHipster versio
 
 # Upgrade a JHipster application
 
+> The helper `jh.mjs` ships with these skills. If a command below still shows an unexpanded `${…}` placeholder, use the helper command given at session start, or `scripts/jh.mjs` two folders above this file.
+
 `jhipster upgrade` regenerates the application with the old and the new generator on a `jhipster_upgrade` branch, then merges the difference into the current branch. Custom code survives as a normal git merge; conflicts are where the user changed generated code that the new version also changed.
 
 This touches most of the project and can't be undone by the generator. Confirm the target version with the user before starting, and do it on a branch.

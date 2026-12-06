@@ -1,0 +1,6 @@
+{
+  "name": "jhipster",
+  "displayName": "JHipster",
+  "version": "0.2.0",
+  "description": "Skills that teach coding agents to drive the JHipster generator: create apps from JDL, change entities without regenerating the rest, and upgrade."
+}

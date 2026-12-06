@@ -4,7 +4,7 @@ Skills and hooks that teach a coding agent to drive the [JHipster](https://www.j
 
 The plugin uses your own `jhipster` CLI from the agent's shell. It adds no server and no dependency.
 
-> Status: early (0.1.0). Tested with generator-jhipster 9.5.0 on Node 22 and 24.
+> Status: early (0.2.0). Tested with generator-jhipster 9.5.0 on Node 22 and 24.
 
 ## What it does
 
@@ -37,6 +37,22 @@ In Claude Code:
 ```
 
 To try a local checkout: `claude --plugin-dir /path/to/generator-jhipster-plugin`.
+
+### Other coding agents
+
+The skills follow the open `SKILL.md` format, so the same skills and helper work in other agents:
+
+| Agent | Install |
+| :- | :- |
+| Codex | `codex plugin marketplace add avdev4j/generator-jhipster-plugin`, or `npx github:avdev4j/generator-jhipster-plugin --agent codex --hooks` |
+| GitHub Copilot CLI | `copilot plugin install avdev4j/generator-jhipster-plugin` |
+| GitHub Copilot (cloud agent, VS Code) | `npx github:avdev4j/generator-jhipster-plugin --agent copilot` |
+| Cursor | `npx github:avdev4j/generator-jhipster-plugin --agent cursor --hooks` |
+| Antigravity (formerly Gemini CLI) | `agy plugin install https://github.com/avdev4j/generator-jhipster-plugin` |
+| OpenCode, Windsurf, Kiro | `npx github:avdev4j/generator-jhipster-plugin --agent opencode` (or `windsurf`, `kiro`) |
+| Any agent reading `.agents/skills` | `npx github:avdev4j/generator-jhipster-plugin` |
+
+Add `--global` to install for your user instead of the current project, and `--uninstall` to remove it. Hooks are available for Claude Code, Codex and Cursor; elsewhere the skills carry the same rules. Details per agent: [docs/INSTALL.md](docs/INSTALL.md).
 
 ## The helper CLI
 

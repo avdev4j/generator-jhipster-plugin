@@ -1,14 +1,30 @@
 {
   "name": "generator-jhipster-plugin",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Agent plugin for JHipster: skills, hooks and a small helper CLI around the jhipster generator.",
   "license": "Apache-2.0",
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "check": "node scripts/check-plugin.mjs",
     "test": "node --test --test-reporter=spec \"test/**/*.test.mjs\"",
     "test:unit": "node --test --test-reporter=spec \"test/unit/*.test.mjs\""
-  }
+  },
+  "bin": {
+    "generator-jhipster-plugin": "scripts/install.mjs"
+  },
+  "files": [
+    "scripts/",
+    "skills/",
+    "hooks/",
+    ".claude-plugin/",
+    ".codex-plugin/",
+    ".cursor-plugin/",
+    ".antigravity-plugin/",
+    "LICENSE",
+    "README.md"
+  ]
 }
