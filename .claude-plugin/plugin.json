@@ -1,0 +1,11 @@
+{
+  "name": "jhipster",
+  "displayName": "JHipster",
+  "version": "0.1.0",
+  "description": "Skills and hooks that teach coding agents to drive the JHipster generator: create apps from JDL, change entities without regenerating the rest, upgrade, and keep generator-owned files safe.",
+  "author": { "name": "avdev4j", "url": "https://github.com/avdev4j" },
+  "homepage": "https://github.com/avdev4j/generator-jhipster-plugin",
+  "repository": "https://github.com/avdev4j/generator-jhipster-plugin",
+  "license": "Apache-2.0",
+  "keywords": ["jhipster", "jdl", "spring-boot", "angular", "react", "vue", "code-generation"]
+}

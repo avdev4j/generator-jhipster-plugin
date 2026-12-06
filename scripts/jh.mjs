@@ -1,0 +1,173 @@
+#!/usr/bin/env node
+// Helper CLI of the JHipster agent plugin. Skills call it for what the jhipster CLI does not do
+// yet; every subcommand is a stop-gap meant to move upstream into generator-jhipster.
+//
+//   jh.mjs context [dir] [--json]            project + generator summary (no generator run)
+//   jh.mjs validate <file.jdl> [--json]      check JDL with the generator's own parser, in-process
+//   jh.mjs apply <file.jdl> [--dry-run] [--json]
+//                                            apply entity JDL, regenerating only changed entities
+//   jh.mjs hook <session-start|guard-edit|guard-bash|validate-jdl>
+//                                            hook entry point (reads the hook input on stdin)
+import fs from 'node:fs';
+import path from 'node:path';
+import { describeProject, findProjectDir } from './lib/project.mjs';
+import { findGenerator } from './lib/generator.mjs';
+import { validateJdl } from './lib/jdl.mjs';
+import { applyJdl } from './lib/apply.mjs';
+import { guardBash, guardEdit, sessionStart, validateJdlFile } from './lib/hooks.mjs';
+
+const MIN_NODE = 22;
+
+async function main(argv) {
+  const [cmd, ...rest] = argv;
+  const flags = new Set(rest.filter(a => a.startsWith('--')));
+  const args = rest.filter(a => !a.startsWith('--'));
+  const json = flags.has('--json');
+
+  switch (cmd) {
+    case 'context':
+      return context(args[0], json);
+    case 'validate':
+      return validate(args[0], json);
+    case 'apply':
+      return apply(args[0], { dryRun: flags.has('--dry-run'), json });
+    case 'hook':
+      return hook(args[0]);
+    default:
+      process.stdout.write(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').slice(1, 11).map(l => l.replace(/^\/\/ ?/, '')).join('\n') + '\n');
+      return cmd ? 2 : 0;
+  }
+}
+
+function context(dirArg, json) {
+  const start = path.resolve(dirArg ?? process.cwd());
+  const projectDir = findProjectDir(start);
+  const generator = findGenerator(projectDir ?? start);
+  const nodeMajor = Number(process.versions.node.split('.')[0]);
+  const project = projectDir ? describeProject(projectDir) : undefined;
+  const out = {
+    node: process.versions.node,
+    nodeOk: nodeMajor >= MIN_NODE,
+    generator: generator ? { version: generator.version, source: generator.source, root: generator.root } : null,
+    project: project ?? null,
+  };
+  if (json) {
+    print(out);
+  } else {
+    const lines = [`Node ${out.node}${out.nodeOk ? '' : ` (JHipster needs Node ${MIN_NODE} or later)`}`];
+    lines.push(generator ? `generator-jhipster ${generator.version} (${generator.source}: ${generator.root})` : 'generator-jhipster: NOT FOUND. Install it with `npm install -g generator-jhipster`.');
+    if (project) {
+      lines.push(`Project ${project.baseName ?? '?'} at ${project.projectDir}, generated with JHipster ${project.jhipsterVersion ?? '?'}`);
+      if (generator && project.jhipsterVersion && generator.version !== project.jhipsterVersion) {
+        lines.push(`Note: the project was generated with ${project.jhipsterVersion}, the generator found is ${generator.version}. Use the upgrade skill to move versions on purpose.`);
+      }
+      lines.push(`Config: ${Object.entries(project.config).map(([k, v]) => `${k}=${Array.isArray(v) ? `[${v.join(',')}]` : v}`).join(', ')}`);
+      lines.push(`Entities (${project.entities.length}): ${project.entities.join(', ') || 'none'}`);
+    } else {
+      lines.push(`No .yo-rc.json in ${start} or above: not inside a JHipster project.`);
+    }
+    process.stdout.write(lines.join('\n') + '\n');
+  }
+  return generator && out.nodeOk ? 0 : 1;
+}
+
+async function validate(file, json) {
+  if (!file) return usage('validate <file.jdl>');
+  const full = path.resolve(file);
+  const projectDir = findProjectDir(path.dirname(full));
+  const generator = findGenerator(projectDir ?? path.dirname(full));
+  const result = await validateJdl(fs.readFileSync(full, 'utf8'), { projectDir, generator });
+  if (json) {
+    print({ file: full, generator: generator?.version ?? null, ...result });
+  } else {
+    const head = result.ok ? `OK: ${file} is valid JDL (generator-jhipster ${generator.version}).` : `INVALID: ${file}`;
+    const lines = [head, ...result.errors.map(e => `error: ${e}`), ...result.warnings.map(w => `warning: ${w}`)];
+    if (result.ok) {
+      lines.push(`Entities: ${result.entities.join(', ') || 'none'}`);
+      for (const a of result.applications ?? []) lines.push(`Application ${a.baseName} (${a.applicationType}): ${a.entities.join(', ') || 'no entities'}`);
+    }
+    process.stdout.write(lines.join('\n') + '\n');
+  }
+  return result.ok ? 0 : 1;
+}
+
+function apply(file, { dryRun, json }) {
+  if (!file) return usage('apply <file.jdl> [--dry-run]');
+  const full = path.resolve(file);
+  const projectDir = findProjectDir(path.dirname(full));
+  if (!projectDir) {
+    process.stderr.write(`No .yo-rc.json above ${full}. To create an application, run \`jhipster jdl <file>\` in an empty folder (see the jhipster:new-app skill).\n`);
+    return 1;
+  }
+  const generator = findGenerator(projectDir);
+  if (!generator) {
+    process.stderr.write('generator-jhipster was not found. Run the jhipster:setup skill.\n');
+    return 1;
+  }
+  const result = applyJdl({ projectDir, generator, content: fs.readFileSync(full, 'utf8'), dryRun });
+  if (json) {
+    print({ projectDir, generator: generator.version, ...result });
+    return result.ok ? 0 : 1;
+  }
+  const lines = [];
+  lines.push(
+    result.ok
+      ? `${dryRun ? 'Preview (nothing was written)' : 'Applied'}: ${result.changedEntities.length ? `entities ${result.changedEntities.join(', ')}` : 'no entity changed'}.`
+      : `FAILED${dryRun ? ' (preview, nothing was written)' : ''}.`,
+  );
+  for (const n of result.notes) lines.push(`note: ${n}`);
+  lines.push(`ran: ${result.commands.join(' && ')}`);
+  if (result.changes) {
+    const { created, modified, deleted } = result.changes;
+    lines.push(`would create ${created.length}, modify ${modified.length}, delete ${deleted.length} file(s):`);
+    const all = [...created.map(f => `  + ${f}`), ...modified.map(f => `  ~ ${f}`), ...deleted.map(f => `  - ${f}`)];
+    const LIMIT = 60;
+    lines.push(...all.slice(0, LIMIT));
+    if (all.length > LIMIT) lines.push(`  ... ${all.length - LIMIT} more (use --json for the full list)`);
+  } else if (result.ok) {
+    lines.push(`${result.files.length} file(s) written. Review them with \`git status\` and \`git diff\`.`);
+  }
+  for (const p of result.problems) lines.push(p);
+  if (result.errorOutput) lines.push('--- generator output (last lines) ---', result.errorOutput);
+  process.stdout.write(lines.join('\n') + '\n');
+  return result.ok ? 0 : 1;
+}
+
+async function hook(name) {
+  const handlers = { 'session-start': sessionStart, 'guard-edit': guardEdit, 'guard-bash': guardBash, 'validate-jdl': validateJdlFile };
+  const handler = handlers[name];
+  if (!handler) return usage('hook <session-start|guard-edit|guard-bash|validate-jdl>');
+  let input = {};
+  try {
+    input = JSON.parse(fs.readFileSync(0, 'utf8') || '{}');
+  } catch {
+    // No or bad input: act on the current directory.
+  }
+  try {
+    const out = await handler(input);
+    if (out) print(out);
+  } catch (error) {
+    // A hook must never break the session; report on stderr, which only shows in debug mode.
+    process.stderr.write(`jhipster plugin hook ${name}: ${error?.message ?? error}\n`);
+  }
+  return 0;
+}
+
+function usage(text) {
+  process.stderr.write(`usage: jh.mjs ${text}\n`);
+  return 2;
+}
+
+function print(value) {
+  process.stdout.write(JSON.stringify(value, null, 2) + '\n');
+}
+
+main(process.argv.slice(2)).then(
+  code => {
+    process.exitCode = code ?? 0;
+  },
+  error => {
+    process.stderr.write(`${error?.stack ?? error}\n`);
+    process.exitCode = 1;
+  },
+);

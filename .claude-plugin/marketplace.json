@@ -1,0 +1,13 @@
+{
+  "name": "jhipster-plugins",
+  "description": "Agent plugins for JHipster.",
+  "owner": { "name": "avdev4j", "url": "https://github.com/avdev4j" },
+  "plugins": [
+    {
+      "name": "jhipster",
+      "source": "./",
+      "description": "Skills and hooks that teach coding agents to drive the JHipster generator.",
+      "category": "development"
+    }
+  ]
+}

@@ -1,0 +1,55 @@
+# Design
+
+## Goal
+
+Make a coding agent good at JHipster: create an application from a model, change the model of an existing application without breaking custom code, and upgrade. The agent already has a shell, the file system and git, so the plugin teaches it to use the `jhipster` CLI rather than giving it a second interface to the same thing.
+
+## Choices
+
+| Choice | Why |
+| :- | :- |
+| **CLI first.** Skills run `jhipster` commands in the agent's shell. | The generator already covers the JDL life cycle (`jdl`, `--json-only`, `entities`, `export-jdl`, `upgrade`) and describes itself (`describe --json`). The agent can chain it with `git diff` and the build, which a server-side tool cannot. |
+| **Skills, not tool schemas.** | A skill costs only its description until it is used; its body, then its references, load when needed. Tool schemas cost context in every session, JHipster or not. |
+| **Never invent a flag.** Skills point to `jhipster describe --config <name>` and `--help`. | The CLI is the single source of options and defaults for the installed version; copied docs go stale. |
+| **A setup skill.** `jh.mjs context` checks Node, finds the generator the project uses, and summarises the project. | Other skills refer to it instead of re-deriving the environment. |
+| **A SessionStart hook instead of a router skill.** | In a JHipster project, a few lines tell the agent what the app is and which skill fits. Outside one, it prints nothing. The project's own CLAUDE.md or AGENTS.md keeps precedence. |
+| **Deterministic guards.** Hooks deny hand edits of `.jhipster/*.json` and `.yo-rc.json`, and a full `jhipster jdl` on a project with entities. | These are the expensive mistakes, and a hook does not depend on the model remembering a rule. Each has an explicit escape for the user. |
+| **JDL checked on write.** A PostToolUse hook runs the generator's own JDL importer in-process. | Errors come back in well under a second, before any generation. |
+| **Selective apply.** `jh.mjs apply` runs `jdl --json-only`, restores unchanged entity files, then `entities <changed>`; `--dry-run` does it in a throwaway copy. | `jhipster jdl` on a full model regenerates every entity with `--force`. |
+| **Portable skills.** `SKILL.md` folders follow the open skills format. | Other agents that read skills can use the same folder; only manifests and hooks are host-specific. |
+
+## Components
+
+```
+.claude-plugin/plugin.json        manifest (plugin name: jhipster)
+.claude-plugin/marketplace.json   lets users add this repository as a marketplace
+skills/setup                      environment and project check
+skills/new-app                    create an application from JDL
+skills/jdl                        write and check JDL (+ references/jdl-reference.md, example.jdl)
+skills/entities                   change the model of an existing application
+skills/upgrade                    jhipster upgrade with git, conflict resolution
+hooks/hooks.json                  SessionStart, PreToolUse (Edit|Write|MultiEdit, Bash), PostToolUse (*.jdl)
+scripts/jh.mjs                    helper CLI: context, validate, apply [--dry-run], hook <name>
+```
+
+`jh.mjs` resolves generator-jhipster like the global `jhipster` binary does: the project's `node_modules` first, then the `jhipster` on `PATH` (`JHIPSTER_AGENT_GENERATOR` forces one). It runs it with `node <bin>`, no shell, `CI=true` and stdin closed, so a prompt fails at once instead of hanging.
+
+## Upstream
+
+Each workaround below belongs in generator-jhipster. When it lands there, the plugin calls the generator and drops its own code.
+
+| Workaround in this plugin | Generator change that would replace it |
+| :- | :- |
+| `apply --dry-run` copies the project to a temp folder | A preview that writes nothing (`--dry-run` still writes in some versions) |
+| `apply` diffs `.jhipster/` and runs `entities <changed>` | `jhipster jdl` regenerating only the entities the JDL changes |
+| `apply` strips `application`/`deployment` blocks | An option to apply only the entities of a full exported model (`--ignore-application` drops new entities that the block does not list) |
+| Output parsed from `create`/`force` lines | A JSON result for a run: files written, entities, warnings |
+| `validate` declares existing entities as stubs; checks field types | A `jhipster jdl --validate` that knows the project, and field types checked by the importer |
+| The SessionStart summary | An `AGENTS.md` generated into every application |
+
+## Next
+
+- Skills for `deployment`/`docker-compose`/`kubernetes` and `ci-cd`.
+- Measure with the JHipster MCP evaluation suite against the plugin alone, compare with the MCP server baseline, and tune descriptions.
+- Packaging for other agents that read `SKILL.md`.
+- When JHipster Online serves an MCP endpoint, declare it in `.mcp.json` for what only a service can do (shared models, generating into a GitHub repository).
