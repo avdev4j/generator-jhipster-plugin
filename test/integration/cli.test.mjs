@@ -71,7 +71,8 @@ test('export writes the model without secrets, files lists an entity files', { s
   const res = jh('export', 'exported.jdl', '--json');
   assert.equal(res.status, 0, res.stdout);
   const out = JSON.parse(res.stdout);
-  assert.deepEqual(out.removed, ['jwtSecretKey']);
+  // JHipster 9 exports jwtSecretKey; JHipster 10 no longer does.
+  assert.ok(out.removed.every(k => k === 'jwtSecretKey'), out.removed.join(', '));
   const jdl = read('exported.jdl');
   assert.match(jdl, /entity Product/);
   assert.doesNotMatch(jdl, /jwtSecretKey/);
