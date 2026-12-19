@@ -135,8 +135,35 @@ const WRITE_VERB =
 const COPY_TO_PROTECTED =
   /(^|[\s;&|(])(copy-item|cpi|robocopy|xcopy|copy|cp|install|ln)\s.*[\s"'=/\\](?:\.yo-rc\.json|\.jhipster[\\/][^\s"']*)["']?(?:\s+-[^\s]+(?:\s+\S+)?)*\s*$/i;
 
+/**
+ * The command with its line continuations removed: a shell drops a backslash followed by a newline,
+ * except inside single quotes, so `rm -f \<newline> x` is one command.
+ */
+function joinContinuations(command) {
+  let out = '';
+  let quote;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote === "'") {
+      if (c === "'") quote = undefined;
+      out += c;
+    } else if (c === '\\') {
+      if (command[i + 1] === '\n') i++;
+      else if (command[i + 1] === '\r' && command[i + 2] === '\n') i += 2;
+      else if (i + 1 < command.length) out += c + command[++i];
+      else out += c;
+    } else {
+      if (c === quote) quote = undefined;
+      else if (!quote && (c === '"' || c === "'")) quote = c;
+      out += c;
+    }
+  }
+  return out;
+}
+
 /** The parts of a command between ;, &&, ||, &, | and newlines, ignoring quoted ones. */
-export function shellSegments(command) {
+export function shellSegments(text) {
+  const command = joinContinuations(text);
   const parts = [];
   let start = 0;
   let quote;
@@ -357,7 +384,9 @@ function destructiveHelperRunsAt(command, depth, runs) {
     const exe = executableName(tokens[start]);
     if (NESTED_SHELLS.has(exe)) {
       for (let i = start + 1; i < tokens.length - 1; i++) {
-        if (NESTED_COMMAND_FLAG.test(tokens[i])) destructiveHelperRunsAt(tokens[i + 1], depth + 1, runs);
+        if (!NESTED_COMMAND_FLAG.test(tokens[i])) continue;
+        const script = tokens[i + 1] === '--' ? tokens[i + 2] : tokens[i + 1];
+        if (script !== undefined) destructiveHelperRunsAt(script, depth + 1, runs);
       }
     }
     if (exe === 'eval') {
@@ -368,7 +397,8 @@ function destructiveHelperRunsAt(command, depth, runs) {
     const at = tokens.findIndex(t => baseName(t).toLowerCase() === 'jh.mjs');
     if (at === -1) continue;
     const subcommand = tokens[at + 1];
-    const rest = tokens.slice(at + 2);
+    // `--yes)` closes a subshell and `--yes>out.txt` redirects: the word is still `--yes`.
+    const rest = tokens.slice(at + 2).map(t => ungroup(t).replace(/[<>].*$/s, ''));
     if (subcommand === 'remove' && rest.includes('--yes') && !rest.includes('--dry-run')) {
       // The helper's own reading: the first argument that is not a flag nor the value of --format.
       const name = rest.find((t, i) => !t.startsWith('--') && rest[i - 1] !== '--format');
@@ -381,9 +411,32 @@ function destructiveHelperRunsAt(command, depth, runs) {
   return runs;
 }
 
-function destructiveHelperRuns(command) {
+// The previous, text-based check. It reads past quotes, so it is used only where the tokenizer
+// above can misread the command: a backslash escape or a `#` comment, which it does not handle.
+const legacySegments = command => command.split(/;|&&|\|\||\|/);
+
+function legacyDestructiveRuns(command) {
   const runs = [];
-  for (const run of destructiveHelperRunsAt(command, 0, [])) {
+  for (const part of legacySegments(command)) {
+    const remove = /jh\.mjs["']?\s+remove\s+([A-Za-z0-9_]+)/.exec(part);
+    if (remove && /\s--yes\b/.test(part) && !/\s--dry-run\b/.test(part)) {
+      runs.push({ action: 'remove', target: remove[1] });
+    } else if (/jh\.mjs["']?\s+remove\b/.test(part) && /\s--yes\b/.test(part) && !/\s--dry-run\b/.test(part)) {
+      runs.push({ action: 'remove', target: undefined });
+    }
+    if (/jh\.mjs["']?\s+apply\b/.test(part) && /\s--allow-removals\b/.test(part) && !/\s--dry-run\b/.test(part)) {
+      runs.push({ action: 'allow-removals', target: '*' });
+    }
+  }
+  return runs;
+}
+
+function destructiveHelperRuns(command) {
+  let found = destructiveHelperRunsAt(command, 0, []);
+  // Fail toward asking: the helper refuses an unapproved removal, so a missed prompt blocks it.
+  if (found.length === 0 && /[\\#]/.test(command)) found = legacyDestructiveRuns(command);
+  const runs = [];
+  for (const run of found) {
     if (!runs.some(r => r.action === run.action && r.target === run.target)) runs.push(run);
   }
   return runs;
