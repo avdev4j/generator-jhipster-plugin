@@ -24,7 +24,7 @@ Hooks, active in every session:
 - **Session start**: in a JHipster project, tells the agent the app's stack, version and entities, and which skill to use. Silent elsewhere.
 - **Protected files**: hand edits of `.jhipster/*.json` and an existing application `.yo-rc.json` are refused, with the JDL route to take instead. Creating a new `.yo-rc.json`, or editing the one of a Docker Compose or Kubernetes deployment folder, is allowed: that is how the generator runs without prompts. Set `JHIPSTER_AGENT_ALLOW_CONFIG_EDITS=1` to allow them.
 - **No accidental full regeneration**: `jhipster jdl` on a project that has entities is refused, because it would overwrite every entity in the file; the agent is pointed to the selective apply. Prefix a command with `JHIPSTER_AGENT_FULL=1` to run it anyway.
-- **JDL check on write**: every `.jdl` file the agent writes is checked with the generator's own parser, and errors go straight back to the agent.
+- **JDL check on write**: every `.jdl` file the agent writes is checked with the generator's own parser, and errors go straight back to the agent. The hook only uses a generator installed outside the project (a global `generator-jhipster`), never code from the project's `node_modules`; with a project-local generator only, it asks the agent to run the check as a command instead.
 
 ## Install
 
