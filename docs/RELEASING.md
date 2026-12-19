@@ -17,6 +17,8 @@ Releases are Git tags. Agents install the plugin from the repository (marketplac
 
 The [Release workflow](../.github/workflows/release.yml) then checks that the tag matches every manifest, runs the static checks and unit tests, and creates the GitHub release with notes generated from the merged pull requests. A tag with a suffix, such as `v0.3.0-rc.1`, is published as a pre-release.
 
+Never move or delete a tag once it is pushed: users pin their installs to it ([Pin a release](INSTALL.md#pin-a-release)). To fix a release, publish a new patch version. The tag ruleset in [CI.md](CI.md#release-tags) enforces this.
+
 ## npm
 
 The Release workflow has an `npm` job that publishes the tag to npm with a [provenance statement](https://docs.npmjs.com/generating-provenance-statements), which links the package to the workflow run that built it. Users can then run a fixed version, `npx generator-jhipster-plugin@0.4.0`, instead of a GitHub repository that follows `main`. Pre-release tags are published under the `next` dist-tag.
