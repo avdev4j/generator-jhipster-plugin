@@ -26,6 +26,8 @@ Hooks, active in every session:
 - **No accidental full regeneration**: `jhipster jdl` on a project that has entities is refused, because it would overwrite every entity in the file; the agent is pointed to the selective apply. Prefix a command with `JHIPSTER_AGENT_FULL=1` to run it anyway.
 - **JDL check on write**: every `.jdl` file the agent writes is checked with the generator's own parser, and errors go straight back to the agent.
 
+The hooks catch an agent's mistakes; they are not a sandbox against an agent or a repository that sets out to get around them. See the [threat model](docs/DESIGN.md#threat-model).
+
 ## Install
 
 Requirements: Node 22 or later, and generator-jhipster (`npm install -g generator-jhipster`) or a JHipster project with its own `node_modules`.
