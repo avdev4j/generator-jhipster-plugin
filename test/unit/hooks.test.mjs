@@ -203,6 +203,37 @@ test('configWrite catches shell writes to generator-owned files and the escape v
   }
 });
 
+test('configWrite checks copy destinations in linear time', () => {
+  for (const command of [
+    'cp x .jhipster/a ' + '-a '.repeat(200) + 'b c',
+    'cp x .yo-rc.json ' + '-f '.repeat(200) + 'b c',
+    'Copy-Item x ' + '"y z" '.repeat(200) + 'b',
+  ]) {
+    const start = performance.now();
+    assert.equal(configWrite(command), undefined, command.slice(0, 40));
+    assert.ok(performance.now() - start < 100, `too slow: ${command.slice(0, 40)}`);
+  }
+  for (const command of [
+    'cp /tmp/x.json .yo-rc.json',
+    'cp x .jhipster/a ' + '-a '.repeat(200) + 'b',
+    'cp -r /tmp/x .jhipster/',
+    'cp /tmp/x "./.jhipster/Product.json"',
+    "cp /tmp/x '.yo-rc.json'",
+    'cp /tmp/x app/.yo-rc.json',
+    'install -m 644 x .jhipster\\Product.json',
+    'ln -sf /tmp/x .yo-rc.json',
+    'Copy-Item /tmp/x.json .yo-rc.json -Force',
+    'Copy-Item /tmp/x.json .yo-rc.json -Destination y -Force',
+    'Copy-Item -Path x -Destination=.yo-rc.json',
+    'xcopy /y x .jhipster\\',
+  ]) {
+    assert.ok(configWrite(command), command.slice(0, 60));
+  }
+  for (const command of ['cp .yo-rc.json /tmp/backup.json', 'cp .jhipster/Product.json x -f', 'cp .yo-rc.json x -a b c']) {
+    assert.equal(configWrite(command), undefined, command);
+  }
+});
+
 test('guardBash denies shell writes to .yo-rc.json, unless the user allowed config edits', () => {
   const input = { cwd: project, tool_input: { command: "sed -i 's/maven/gradle/' .yo-rc.json" } };
   assert.match(guardBash(input).deny, /Never set it yourself/);
