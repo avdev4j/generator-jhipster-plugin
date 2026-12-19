@@ -132,11 +132,73 @@ const REDIRECT_TO_PROTECTED = /(>{1,2}|\btee\s+(-a\s+)?)\s*["']?[^\s;&|"']*(?:\.
 const WRITE_VERB =
   /(^|[\s;&|(])(sed\s+(-[^\s]*\s+)*(-i|--in-place)|perl\s+(-[^\s]*\s+)*-[a-z]*i|mv|rm|truncate|set-content|add-content|out-file|clear-content|remove-item|move-item|rename-item|new-item|set-item|clear-item|tee-object)\b|writeFile|writeAllText|writeAllLines|writeAllBytes|appendAllText|appendAllLines|\.write\(|open\([^)]*['"][wa]['"]/i;
 // cp, install, ln and Copy-Item write their last argument only: copying a protected file elsewhere is a read.
-const COPY_TO_PROTECTED =
-  /(^|[\s;&|(])(copy-item|robocopy|xcopy|cp|install|ln)\s.*[\s"'=/\\](?:\.yo-rc\.json|\.jhipster[\\/][^\s"']*)["']?(?:\s+-[^\s]+(?:\s+\S+)?)*\s*$/i;
+const COPY_VERB = /(^|[\s;&|(])(copy-item|robocopy|xcopy|cp|install|ln)\s/i;
+const PATH_DELIMITER = /["'=/\\]/;
+
+/**
+ * A word that ends with .yo-rc.json or a .jhipster/ path (then an optional closing quote), right
+ * after a delimiter, or at the word's start when `atStart` is allowed.
+ */
+function endsWithProtectedPath(word, atStart) {
+  const text = /["']$/.test(word) ? word.slice(0, -1) : word;
+  const delimited = p => (p === 0 ? atStart : PATH_DELIMITER.test(text[p - 1]));
+  if (/\.yo-rc\.json$/i.test(text) && delimited(text.length - '.yo-rc.json'.length)) return true;
+  // A .jhipster/ path runs to the end of the word without quotes.
+  const from = Math.max(text.lastIndexOf('"'), text.lastIndexOf("'")) + 1;
+  for (const m of text.slice(from).matchAll(/\.jhipster[\\/]/gi)) {
+    if (delimited(from + m.index)) return true;
+  }
+  return false;
+}
+
+/**
+ * A copy command whose destination is a protected path: after the path come only options, each
+ * with at most one value (`cp x .yo-rc.json -Force`). Linear in the length of the segment.
+ */
+function copyToProtected(segment) {
+  const verb = COPY_VERB.exec(segment);
+  if (!verb) return false;
+  const rest = segment.slice(verb.index + verb[0].length);
+  const words = [...rest.matchAll(/\S+/g)];
+  // trailing[i]: words i.. are options, each optionally followed by one value.
+  const trailing = new Array(words.length + 2).fill(false);
+  trailing[words.length] = true;
+  for (let i = words.length - 1; i >= 0; i--) {
+    trailing[i] = /^-\S/.test(words[i][0]) && (trailing[i + 1] || trailing[i + 2]);
+  }
+  // A path at the start of a word needs whitespace before it, beyond the one after the verb.
+  return words.some((word, i) => trailing[i + 1] && endsWithProtectedPath(word[0], word.index > 0));
+}
+
+/**
+ * The command with its line continuations removed: a shell drops a backslash followed by a newline,
+ * except inside single quotes, so `rm -f \<newline> x` is one command.
+ */
+function joinContinuations(command) {
+  let out = '';
+  let quote;
+  for (let i = 0; i < command.length; i++) {
+    const c = command[i];
+    if (quote === "'") {
+      if (c === "'") quote = undefined;
+      out += c;
+    } else if (c === '\\') {
+      if (command[i + 1] === '\n') i++;
+      else if (command[i + 1] === '\r' && command[i + 2] === '\n') i += 2;
+      else if (i + 1 < command.length) out += c + command[++i];
+      else out += c;
+    } else {
+      if (c === quote) quote = undefined;
+      else if (!quote && (c === '"' || c === "'")) quote = c;
+      out += c;
+    }
+  }
+  return out;
+}
 
 /** The parts of a command between ;, &&, ||, &, | and newlines, ignoring quoted ones. */
-export function shellSegments(command) {
+export function shellSegments(text) {
+  const command = joinContinuations(text);
   const parts = [];
   let start = 0;
   let quote;
@@ -331,7 +393,7 @@ function aliasWrite(command, depth) {
       if (i > first && !/^[({]/.test(tokens[i]) && !/[({]$/.test(tokens[i - 1])) continue;
       const exe = executableName(tokens[i]);
       if (WRITE_ALIASES.has(exe)) return true;
-      if (COPY_ALIASES.has(exe) && COPY_TO_PROTECTED.test(`copy-item ${segment}`)) return true;
+      if (COPY_ALIASES.has(exe) && copyToProtected(`copy-item ${segment}`)) return true;
     }
   }
   return commandSubstitutions(command).some(nested => aliasWrite(nested, depth + 1));
@@ -347,7 +409,7 @@ export function configWrite(command) {
   for (const part of shellSegments(command)) {
     if (!PROTECTED_PATH.test(part)) continue;
     if (/^\s*git\s+(checkout|restore|diff|show|log|status|add)\b/.test(part)) continue;
-    if (WRITE_VERB.test(part) || COPY_TO_PROTECTED.test(part) || aliasWrite(part, 0)) return 'writes a generator-owned file from the shell';
+    if (WRITE_VERB.test(part) || copyToProtected(part) || aliasWrite(part, 0)) return 'writes a generator-owned file from the shell';
   }
   return undefined;
 }
@@ -359,12 +421,18 @@ export function configWrite(command) {
 const NESTED_SHELLS = new Set(['bash', 'cmd', 'dash', 'fish', 'ksh', 'powershell', 'pwsh', 'sh', 'zsh']);
 const NESTED_COMMAND_FLAG = /^(?:-[a-z]*c|-command|\/[ck])$/i;
 
-function destructiveHelperRunAt(command, depth) {
-  if (depth > 8) return undefined;
-  for (const nested of commandSubstitutions(command)) {
-    const hit = destructiveHelperRunAt(nested, depth + 1);
-    if (hit) return hit;
-  }
+// The name a remove ticket and the approval prompt may carry. Anything else is never echoed to the
+// user nor approved: the helper then refuses the run.
+const ENTITY_NAME = /^[A-Za-z0-9_]+$/;
+
+/**
+ * The destructive helper runs a command contains, read once from the shell tokens so the approval
+ * prompt and the tickets always agree: `{ action: 'remove', target }` (target undefined when the
+ * name is missing or not a plain entity name) and `{ action: 'allow-removals', target: '*' }`.
+ */
+function destructiveHelperRunsAt(command, depth, runs) {
+  if (depth > 8) return runs;
+  for (const nested of commandSubstitutions(command)) destructiveHelperRunsAt(nested, depth + 1, runs);
   for (const part of shellSegments(command)) {
     const tokens = shellTokens(part);
     const start = commandIndex(tokens);
@@ -372,33 +440,74 @@ function destructiveHelperRunAt(command, depth) {
     if (NESTED_SHELLS.has(exe)) {
       for (let i = start + 1; i < tokens.length - 1; i++) {
         if (!NESTED_COMMAND_FLAG.test(tokens[i])) continue;
-        const nested = destructiveHelperRunAt(tokens[i + 1], depth + 1);
-        if (nested) return nested;
+        const script = tokens[i + 1] === '--' ? tokens[i + 2] : tokens[i + 1];
+        if (script !== undefined) destructiveHelperRunsAt(script, depth + 1, runs);
       }
     }
     if (exe === 'eval') {
       const args = tokens.slice(start + 1);
       if (args[0] === '--') args.shift();
-      const nested = destructiveHelperRunAt(args.join(' '), depth + 1);
-      if (nested) return nested;
+      destructiveHelperRunsAt(args.join(' '), depth + 1, runs);
     }
     const at = tokens.findIndex(t => baseName(t).toLowerCase() === 'jh.mjs');
     if (at === -1) continue;
     const subcommand = tokens[at + 1];
-    const rest = tokens.slice(at + 2);
+    // `--yes)` closes a subshell and `--yes>out.txt` redirects: the word is still `--yes`.
+    const rest = tokens.slice(at + 2).map(t => ungroup(t).replace(/[<>].*$/s, ''));
     if (subcommand === 'remove' && rest.includes('--yes') && !rest.includes('--dry-run')) {
-      const entity = rest.find(t => !t.startsWith('--')) ?? 'the';
-      return `Deletes the ${entity} entity: its generated files, and its entries in .yo-rc.json, master.xml and the cache configuration. Approve only if you asked for this removal and saw the list of files.`;
+      // The helper's own reading: the first argument that is not a flag nor the value of --format.
+      const name = rest.find((t, i) => !t.startsWith('--') && rest[i - 1] !== '--format');
+      runs.push({ action: 'remove', target: name !== undefined && ENTITY_NAME.test(name) ? name : undefined });
     }
     if (subcommand === 'apply' && rest.includes('--allow-removals') && !rest.includes('--dry-run')) {
-      return 'Applies a JDL that removes fields or relationships: their columns and data go too. Approve only if you asked for these removals.';
+      runs.push({ action: 'allow-removals', target: '*' });
     }
   }
-  return undefined;
+  return runs;
 }
 
+// The previous, text-based check. It reads past quotes, so it is used only where the tokenizer
+// above can misread the command: a backslash escape or a `#` comment, which it does not handle.
+const legacySegments = command => command.split(/;|&&|\|\||\|/);
+
+function legacyDestructiveRuns(command) {
+  const runs = [];
+  for (const part of legacySegments(command)) {
+    const remove = /jh\.mjs["']?\s+remove\s+([A-Za-z0-9_]+)/.exec(part);
+    if (remove && /\s--yes\b/.test(part) && !/\s--dry-run\b/.test(part)) {
+      runs.push({ action: 'remove', target: remove[1] });
+    } else if (/jh\.mjs["']?\s+remove\b/.test(part) && /\s--yes\b/.test(part) && !/\s--dry-run\b/.test(part)) {
+      runs.push({ action: 'remove', target: undefined });
+    }
+    if (/jh\.mjs["']?\s+apply\b/.test(part) && /\s--allow-removals\b/.test(part) && !/\s--dry-run\b/.test(part)) {
+      runs.push({ action: 'allow-removals', target: '*' });
+    }
+  }
+  return runs;
+}
+
+function destructiveHelperRuns(command) {
+  let found = destructiveHelperRunsAt(command, 0, []);
+  // Fail toward asking: the helper refuses an unapproved removal, so a missed prompt blocks it.
+  if (found.length === 0 && /[\\#]/.test(command)) found = legacyDestructiveRuns(command);
+  const runs = [];
+  for (const run of found) {
+    if (!runs.some(r => r.action === run.action && r.target === run.target)) runs.push(run);
+  }
+  return runs;
+}
+
+const describeRun = run =>
+  run.action === 'allow-removals'
+    ? 'Applies a JDL that removes fields or relationships: their columns and data go too. Approve only if you asked for these removals.'
+    : run.target === undefined
+      ? 'Runs an entity removal whose entity name the plugin cannot read. The helper refuses it without an approval, so it will fail whatever you answer.'
+      : `Deletes the ${run.target} entity: its generated files, and its entries in .yo-rc.json, master.xml and the cache configuration. Approve only if you asked for this removal and saw the list of files.`;
+
+/** The approval prompt for a command's destructive helper runs, or undefined when it has none. */
 export function destructiveHelperRun(command) {
-  return destructiveHelperRunAt(command, 0);
+  const runs = destructiveHelperRuns(command);
+  return runs.length ? runs.map(describeRun).join('\n') : undefined;
 }
 
 function segmentRunsJdl(part) {
@@ -438,14 +547,11 @@ function commandsRunFullJdl(command) {
 }
 
 /**
- * The approvals a destructive helper command needs, one per helper run it contains. When the
- * command was recognized but its parts can't be read here, approve the kind of run for any target.
+ * The approvals a destructive helper command needs, one per helper run the approval prompt names.
+ * A removal whose entity name can't be read gets none: the helper then refuses it.
  */
 export function ticketsFor(command) {
-  const tickets = [];
-  for (const m of command.matchAll(/jh\.mjs["']?\s+remove\s+["']?([A-Za-z][A-Za-z0-9]*)/g)) tickets.push({ action: 'remove', target: m[1] });
-  if (/jh\.mjs["']?\s+apply\b/.test(command) && /--allow-removals\b/.test(command)) tickets.push({ action: 'allow-removals', target: '*' });
-  return tickets.length ? tickets : [{ action: 'remove', target: '*' }, { action: 'allow-removals', target: '*' }];
+  return destructiveHelperRuns(command).filter(run => run.target !== undefined);
 }
 
 /**
