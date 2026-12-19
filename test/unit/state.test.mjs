@@ -52,11 +52,31 @@ test('a ticket is single-use, bound to its action and target, and expires', () =
 test('ticketsFor reads the runs a recognized command contains', () => {
   assert.deepEqual(ticketsFor('node "/p/jh.mjs" remove Tag --yes'), [{ action: 'remove', target: 'Tag' }]);
   assert.deepEqual(ticketsFor('node jh.mjs apply m.jdl --allow-removals'), [{ action: 'allow-removals', target: '*' }]);
-  // Recognized as destructive by the guard, but not readable here: approve the kind of run for any target.
-  assert.deepEqual(ticketsFor('node jh.mjs remove --yes'), [
-    { action: 'remove', target: '*' },
-    { action: 'allow-removals', target: '*' },
-  ]);
+  // Recognized as destructive by the guard, but not readable here: approve that kind of run only.
+  assert.deepEqual(ticketsFor('node jh.mjs remove --yes'), [{ action: 'remove', target: '*' }]);
+});
+
+test('ticketsFor reads the entity after flags and issues no ticket for another kind of run', () => {
+  assert.deepEqual(ticketsFor('node jh.mjs remove --yes Foo'), [{ action: 'remove', target: 'Foo' }]);
+  assert.deepEqual(ticketsFor('node jh.mjs remove --json --yes Foo'), [{ action: 'remove', target: 'Foo' }]);
+  assert.deepEqual(ticketsFor('node jh.mjs remove "--yes" Foo'), [{ action: 'remove', target: 'Foo' }]);
+  assert.deepEqual(ticketsFor('node jh.mjs remove --format json --yes Foo'), [{ action: 'remove', target: 'Foo' }]);
+  for (const command of ['node jh.mjs remove --yes Foo', 'node jh.mjs remove --yes', 'node jh.mjs remove Foo --yes']) {
+    assert.ok(!ticketsFor(command).some(t => t.action === 'allow-removals'), command);
+  }
+});
+
+test('no allow-removals ticket survives an ordinary remove with the flag before the name', () => {
+  newProject();
+  assert.ok(guardBash({ cwd: project, tool_input: { command: `node "${JH}" remove --yes Product` } }).ask);
+  const res = jh('remove', '--yes', 'Product', '--json');
+  assert.equal(res.status, 0, res.stderr);
+  assert.equal(takeTicket(project, { action: 'allow-removals', target: '*' }), false, 'leftover allow-removals ticket');
+  assert.equal(takeTicket(project, { action: 'remove', target: 'Other' }), false, 'leftover remove ticket');
+  fs.writeFileSync(path.join(project, 'm.jdl'), 'entity Product { name String }\n');
+  const apply = jh('apply', 'm.jdl', '--allow-removals');
+  assert.equal(apply.status, 1);
+  assert.match(apply.stderr, /REFUSED/);
 });
 
 test('remove --yes runs as before where no hooks run', () => {

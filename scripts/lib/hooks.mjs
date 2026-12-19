@@ -417,15 +417,36 @@ function commandsRunFullJdl(command) {
   return parts.some(part => JDL_RUN.test(part) && !escapesFullRun(part));
 }
 
+const REMOVE_RUN = /jh\.mjs["']?\s+remove\b([^;&|\n]*)/g;
+const unquote = word => word.replace(/^["']+|["']+$/g, '');
+
+/** The entity a `remove` run names, past any flags (and the value of --format, which the helper skips too). */
+function removedEntity(args) {
+  const words = args.trim().split(/\s+/).map(unquote);
+  for (let i = 0; i < words.length; i++) {
+    if (words[i] === '--format') i++;
+    else if (!words[i].startsWith('--')) return /^[A-Za-z][A-Za-z0-9]*$/.test(words[i]) ? words[i] : undefined;
+  }
+  return undefined;
+}
+
+const REMOVE_ANY = /jh\.mjs["']?\s+remove\b/;
+const APPLY_WITH_REMOVALS = command => /jh\.mjs["']?\s+apply\b/.test(command) && /--allow-removals\b/.test(command);
+
 /**
  * The approvals a destructive helper command needs, one per helper run it contains. When the
- * command was recognized but its parts can't be read here, approve the kind of run for any target.
+ * command was recognized but an entity name can't be read here, approve removals for any target,
+ * and only removals: a ticket for a kind of run the command does not contain would stay valid.
  */
 export function ticketsFor(command) {
   const tickets = [];
-  for (const m of command.matchAll(/jh\.mjs["']?\s+remove\s+["']?([A-Za-z][A-Za-z0-9]*)/g)) tickets.push({ action: 'remove', target: m[1] });
-  if (/jh\.mjs["']?\s+apply\b/.test(command) && /--allow-removals\b/.test(command)) tickets.push({ action: 'allow-removals', target: '*' });
-  return tickets.length ? tickets : [{ action: 'remove', target: '*' }, { action: 'allow-removals', target: '*' }];
+  for (const m of command.matchAll(REMOVE_RUN)) {
+    const entity = removedEntity(m[1]);
+    if (entity) tickets.push({ action: 'remove', target: entity });
+  }
+  if (APPLY_WITH_REMOVALS(command)) tickets.push({ action: 'allow-removals', target: '*' });
+  if (tickets.length) return tickets;
+  return REMOVE_ANY.test(command) ? [{ action: 'remove', target: '*' }] : [];
 }
 
 /**
